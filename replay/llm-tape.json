@@ -1,0 +1,511 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "promptHash": "0x5ffa59d0d3e66a99d053c89b6c39ed655fe1665c874befac1f6364f3477608c8",
+ "recordedAt": "2026-12-06T09:13:55.040Z",
+ "entries": {
+  "1759449600": {
+   "inputHash": "0x35bc55aae81be42cc5d79f8b346033035760d582c3350ba3df876e332aa096df",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Elevated dispersion across venues indicates market disagreement and stress."
+   },
+   "error": null
+  },
+  "1759478400": {
+   "inputHash": "0x07e59d27966b26e81d6f2f15f2795532a00e9678e93e7da5980f995839dafac8",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Stable benchmark status and normal dispersion. No stress signals observed."
+   },
+   "error": null
+  },
+  "1759507200": {
+   "inputHash": "0xdd4f6735a34d3117013bc8296ba9151370d340d91a133d051a2e2a8f68c45af3",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Elevated rate volatility and significant dispersion across venues indicate market stress."
+   },
+   "error": null
+  },
+  "1759536000": {
+   "inputHash": "0x9874b9707b521c8e3ce6b68bc061b619553f9e28d5420150393a632942515bfe",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion across venues and rate volatility indicate market stress."
+   },
+   "error": null
+  },
+  "1759564800": {
+   "inputHash": "0x843e330857d4558acc68da90c1f53eff87a9a1f316d2b20d158ab99c6b1eaa09",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High inlier dispersion and rate volatility across venues indicate market stress."
+   },
+   "error": null
+  },
+  "1759593600": {
+   "inputHash": "0x7c70cfa183fc86af5fabe534ba4acfa6c8029866c97e912e9f34f773db162731",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion across venues and erratic funding rate path indicate stress."
+   },
+   "error": null
+  },
+  "1759622400": {
+   "inputHash": "0xbf15f135a5ac5a410f67e49ba24cfee8709b3703db41585d6137bab2111d09ab",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Rates are stable, venues agree, and benchmark status is OK."
+   },
+   "error": null
+  },
+  "1759651200": {
+   "inputHash": "0xe3ab26b1d336218261cc10a22363937e17e972c4b36638a1dc650128700d09ee",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Stable rates and normal dispersion across venues."
+   },
+   "error": null
+  },
+  "1759680000": {
+   "inputHash": "0x2a3949f2676e0cff88cd9f5182f3fa0b8cbed70631939341e48610c4d1947494",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Rates are stable, venues show consistent pricing, and benchmark status is OK despite crypto highs."
+   },
+   "error": null
+  },
+  "1759708800": {
+   "inputHash": "0x2c53a82c1d71fd39e68fbb5c5728d2213987b1bd9e33bfc1c9f46ae5a5f871be",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Benchmark OK, moderate rate volatility and positive market momentum."
+   },
+   "error": null
+  },
+  "1759737600": {
+   "inputHash": "0x66b73267ab57c3092a14e7223e29f501be9e4ca396d51c5d81cde8a24dfa2daa",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Rates stable, benchmark OK, no stress signals found in headlines or venues."
+   },
+   "error": null
+  },
+  "1759766400": {
+   "inputHash": "0xfc7af695c9dca093a540ece3ff9d620f25d5d0a9e84a6687450232890189ecf2",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Rates stable and benchmark OK, minor venue dispersion is within normal bounds."
+   },
+   "error": null
+  },
+  "1759795200": {
+   "inputHash": "0x4a5096a009a557c509884d1338ef6e85d517669c19e5db0f2f5d9ef02cac044a",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion among venue funding rates and headline uncertainty indicate elevated stress."
+   },
+   "error": null
+  },
+  "1759824000": {
+   "inputHash": "0xc7ae26735c9d5a02c0c8057f12137c28af892ace9f2f56029d29dd523ee35eaa",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High venue dispersion and elevated rate volatility indicate stress."
+   },
+   "error": null
+  },
+  "1759852800": {
+   "inputHash": "0x4e842ddab872d8e9788c91c2da88eacd859353647e912f877a4b58c9babfe897",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Rates are stable with minor venue variance; headline poses no direct operational threat."
+   },
+   "error": null
+  },
+  "1759881600": {
+   "inputHash": "0xf4f1e44ca51a1ad075ae8432d17f5c2665e7bb1daaca39db4e2e85e38661a258",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Stable rates and OK benchmark status. Minor venue dispersion is acceptable."
+   },
+   "error": null
+  },
+  "1759910400": {
+   "inputHash": "0x2463ad3e3e8a956f0d9b386f4bab1e86354da31b98492c93e9b96b447cbeb8b7",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Rates are stable, benchmark is OK, and headline risks are minor."
+   },
+   "error": null
+  },
+  "1759939200": {
+   "inputHash": "0xd6c60b7ce09e3c99e118dd17a33e9968a1d74990743d45e8240de9d4e17c59f4",
+   "ok": true,
+   "raw": {
+    "regime": "calm",
+    "spreadMultiplier": 1,
+    "sizeMultiplier": 1,
+    "pause": false,
+    "reason": "Funding rates are stable and benchmark status is OK despite minor headline noise."
+   },
+   "error": null
+  },
+  "1759968000": {
+   "inputHash": "0xf80fa63c84e679db82805fc08c97205a39bee49e27eaff791e867bd1b49b5ae0",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Elevated rate dispersion and high dispersion across venues indicate stress."
+   },
+   "error": null
+  },
+  "1759996800": {
+   "inputHash": "0xd2eba0f9c1de3515f494e8015c00f85ff679cb802dc87df02398dc17a9f41def",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion across venues and sudden rate drops indicate market stress."
+   },
+   "error": null
+  },
+  "1760025600": {
+   "inputHash": "0x3fd9bf85961f4d7889ce6a2bad578d56d36d7831ac21d36275a82e8d08d1752c",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion across venues and volatility in rate path indicate market stress."
+   },
+   "error": null
+  },
+  "1760054400": {
+   "inputHash": "0x240e4a4783162aa64a17d0cd863a24502f5009948693062eb06b52dbf3607603",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Elevated rate volatility and bearish headlines on HBAR regulatory delays warrant caution."
+   },
+   "error": null
+  },
+  "1760083200": {
+   "inputHash": "0x6c6e5c43e95537ed02800452be77c4af0a9b2b252c5c675cd951b8d016c2b200",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Recent rate volatility and negative funding spikes alongside headlines of price tumbles warrant caution."
+   },
+   "error": null
+  },
+  "1760112000": {
+   "inputHash": "0x86c0dcb6956fb711b308865360471f08d268ae19d541a01da060f100e6c207a3",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "HBAR drops 5% on ETF delays with erratic funding rate spikes."
+   },
+   "error": null
+  },
+  "1760140800": {
+   "inputHash": "0xdea98a6cd73f2d7499c5e86dc4425a5118c0229cf0d333199a66b4cdcf7ddedc",
+   "ok": true,
+   "raw": {
+    "regime": "panic",
+    "spreadMultiplier": 5,
+    "sizeMultiplier": 0.1,
+    "pause": false,
+    "reason": "Degraded benchmark, extreme venue dispersion, and macro policy shock headlines indicate panic."
+   },
+   "error": null
+  },
+  "1760169600": {
+   "inputHash": "0xe54a3b6403d7cb0af19842b934bef427b1b6c84dc74e6a3dab60ecc89f8af964",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Tariff headlines, record liquidations, and high rate dispersion indicate stressed market conditions."
+   },
+   "error": null
+  },
+  "1760198400": {
+   "inputHash": "0xdda5514f5f6d0cbcbb2a62e84ce7e81bb49a40472776d5239c6f148c444d63ed",
+   "ok": true,
+   "raw": {
+    "regime": "panic",
+    "spreadMultiplier": 5,
+    "sizeMultiplier": 0,
+    "pause": true,
+    "reason": "Severe negative funding rates, high dispersion, and record liquidations from macro tariff shocks."
+   },
+   "error": null
+  },
+  "1760227200": {
+   "inputHash": "0x070f60d710c39c119847e4c0082d151a37e6f3f8e5b3682ce351d5a7b6b5ca10",
+   "ok": true,
+   "raw": {
+    "regime": "panic",
+    "spreadMultiplier": 5,
+    "sizeMultiplier": 0,
+    "pause": true,
+    "reason": "Extreme funding rate volatility, venue dispersion, and record liquidations from policy shocks."
+   },
+   "error": null
+  },
+  "1760256000": {
+   "inputHash": "0xec2b63f36bf57fc2e68247dd2b83bf61d1f366cd05f71d336a1e5d36ea775934",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Funding rates are plunging into negative territory with elevated dispersion across venues."
+   },
+   "error": null
+  },
+  "1760284800": {
+   "inputHash": "0x78ffe44ee81b50db819161718f1bfce43e26b9cefc98a17c521bd5477d5d8386",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High rate volatility and venue dispersion indicate stress."
+   },
+   "error": null
+  },
+  "1760313600": {
+   "inputHash": "0xc432b2daf69fdfa222b7327f3c1109375e4defa2a7c660a84e484b25dddca3aa",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion across venues and erratic funding rate path indicate market stress."
+   },
+   "error": null
+  },
+  "1760342400": {
+   "inputHash": "0x914572a9cab0ac5b198556fbcbec95497fd72539cb7bc8aeb748a7610ad1ff6b",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Recent negative rates, high dispersion across venues, and post-wipeout market conditions indicate stress."
+   },
+   "error": null
+  },
+  "1760371200": {
+   "inputHash": "0x7b4c6c090248c41d2b89e4321e884298d22011ddcc1d30bb1f9d4a9573905796",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Recent high volatility and negative funding rates across venues indicate stress despite recovery headlines."
+   },
+   "error": null
+  },
+  "1760400000": {
+   "inputHash": "0xb13e7811644abaed5cf977ab51fca58a4e793492e0df0cac33064288e81f6c84",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High rate dispersion and volatile historical paths indicate market stress."
+   },
+   "error": null
+  },
+  "1760428800": {
+   "inputHash": "0xa248debe0b593f1c17a9d72766c8d4db601b96ee618807ef98ae5eacf91bc045",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion and volatile negative funding rates across venues indicate significant market stress."
+   },
+   "error": null
+  },
+  "1760457600": {
+   "inputHash": "0xf3782c0706d20b06c92759ed85bf2d4edd312322056dbaabe8dea04b2468ce83",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Recent funding rate volatility and negative drift indicate elevated market stress."
+   },
+   "error": null
+  },
+  "1760486400": {
+   "inputHash": "0x049f9578f8645ec1026ea1fda6f0a4806b9becf35aee54a79280567b2e6e9340",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "Funding rates show high dispersion and volatility with negative shifts across venues amid macro pressure."
+   },
+   "error": null
+  },
+  "1760515200": {
+   "inputHash": "0x669ff2fed16297c9b9ea8841deca9c17ae6c75aadcc0157e7430f4cd2ed3fcb1",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High volatility in recent funding rates and venue dispersion indicate market stress."
+   },
+   "error": null
+  },
+  "1760544000": {
+   "inputHash": "0xce8a122d4c72a4586c04cadfbf7ea557a3d8932224e7d20ffe5b46a7c6623c37",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion across venues and fluctuating funding rates indicate increased market stress."
+   },
+   "error": null
+  },
+  "1760572800": {
+   "inputHash": "0x3cfc043729a14e260fe2d8fd0afac5b13d2a5def82ffaae18bee6c167137a928",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High rate volatility and wide dispersion across venues indicate stress."
+   },
+   "error": null
+  },
+  "1760601600": {
+   "inputHash": "0xc65594581a65fcfd22e8d91eb5725cc7cf91b41ec3675e9152290cbccbb8a3d1",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High dispersion and erratic funding rate path across venues indicate elevated market stress."
+   },
+   "error": null
+  },
+  "1760630400": {
+   "inputHash": "0x2fff54c0e2e02b0819580c990f02da9f6df4ef7f550bbde83585bb8e84b569da",
+   "ok": true,
+   "raw": {
+    "regime": "stressed",
+    "spreadMultiplier": 2.5,
+    "sizeMultiplier": 0.5,
+    "pause": false,
+    "reason": "High funding rate volatility and elevated dispersion across venues indicate market stress."
+   },
+   "error": null
+  }
+ }
+}

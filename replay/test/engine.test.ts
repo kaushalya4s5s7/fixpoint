@@ -137,9 +137,10 @@ describe("tapePerceiver", () => {
   const want = { model: "m", promptHash: TAPE_PROMPT_HASH };
   it("replays recorded raw output only when the prompt input hash matches", async () => {
     const raw = { regime: "calm" as const, spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "r" };
-    const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: { "100": { inputHash: sha256Hex("hello"), raw, error: null } } };
+    const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: { "100": { inputHash: sha256Hex("hello"), ok: true, raw, error: null }, "300": { inputHash: sha256Hex("x"), ok: false, raw: null, error: "api 503" } } };
     const p = tapePerceiver(tape, { allowMissing: false, ...want });
     expect(await p(100, "hello")).toEqual(raw);
+    expect(await p(300, "x")).toBeNull(); // a failed call (ok: false) replays as no output → the cautious default
     await expect(p(100, "changed")).rejects.toBeInstanceOf(TapeMismatchError);
     await expect(p(200, "x")).rejects.toThrow(/no tape entry/);
     expect(await tapePerceiver(tape, { allowMissing: true, ...want })(200, "x")).toBeNull();
@@ -157,7 +158,7 @@ describe("tapePerceiver", () => {
     const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: {} };
     const recorded = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, async (ts, input) => {
       const raw = await panicNearCrash(ts);
-      tape.entries[String(ts)] = { inputHash: sha256Hex(input), raw, error: null };
+      tape.entries[String(ts)] = { inputHash: sha256Hex(input), ok: true, raw, error: null };
       return raw;
     });
     const replayed = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, tapePerceiver(tape, { allowMissing: false, ...want }));

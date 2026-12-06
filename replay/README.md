@@ -3,7 +3,7 @@
 Deterministic Oct-2025 scenario (spec §5.7): a passive LP and the Fixpoint MM quote fixed-for-floating swaps on HBAR funding from
 2025-10-03 to 2025-10-17, face the same seeded taker flow, and are settled with the contract's maths. The Fixpoint MM is the live
 agent's code, unchanged: `buildPerceptionInput` and `decideMm` from `@fixpoint/market-maker`, over a benchmark series built with the
-live rule (`quant.computeBenchmark`). Output: `results/oct2025.json` and its hash in `results/oct2025.hash`.
+live rule (`quant.computeBenchmark`). Output: `results/oct2025.json` and its hash in `results/oct2025.hash` (result and caveats under "Result" below).
 
 ## The two MMs (D30)
 
@@ -98,9 +98,51 @@ does not depend on any provider SDK; only the recorder does, through the MM's ow
 - Each entry stores the hash of the exact prompt input. A changed input stops the replay (`TapeMismatchError`), so a stale tape
   cannot silently drive results.
 
-**Status:** the tape is not recorded yet (W6 Task 6 needs an LLM credential), so there is no published result or committed hash yet.
+**The recorded tape.** `llm-tape.json` is one real run of `gemini-3.5-flash-lite` (the live `LLM_MODEL` default), recorded
+2026-12-06T09:13:55Z by `scripts/record-tape.ts`, with `promptHash`
+`0x5ffa59d0d3e66a99d053c89b6c39ed655fe1665c874befac1f6364f3477608c8`. It holds 42 calls (14 days × 3 decisions), and all 42
+returned a valid answer (no `ok: false` entries). A failed call would be stored as `ok: false` and replay as the cautious default,
+exactly as live. There are no retries. The recorder paces calls 6 s apart. A first attempt sent the calls back to back: HTTP 429
+(rate limit) hit 27 of 42 after the first 14, so that tape was discarded and re-recorded with pacing. Nothing else was changed
+between the two attempts, and only the second tape was ever replayed for a result.
+
 `pnpm replay -- --mock` runs with no LLM (the quant-only line) and writes `results/oct2025.mock.json` (git-ignored). It never
 writes or checks the committed hash.
+
+## Result (published: `results/oct2025.json`, hash `0x426c0e9e87d8f4409e8a994343fc2ac1a35b1520cca717a6174c2ed7805942ef`)
+
+| line | fUSD |
+|---|---|
+| passive (isFresh), the headline baseline | 37.44 (56 fills, 560k volume, max drawdown 35.40) |
+| passive (no post, no trade) | 23.46 |
+| agent, quant core only | 24.05 |
+| agent, with the LLM tape | **96.40** (50 fills, 315k volume, max drawdown 2.56) |
+| cost of failing closed (counts against the agent) | 13.98 |
+| quant skew/σ | +0.60 |
+| LLM | +72.35 |
+| **agent − passive (isFresh)** = +0.60 + 72.35 − 13.98 | **+58.96** |
+
+The LLM labelled 28 decisions stressed, 11 calm and 3 panic. It paused once, at 2025-10-11T16 (panic, the period with −30% APR
+funding), and unpaused at 2025-10-12T08. Through the 10-10/10-11 crash the passive's PnL fell from 53.2 to 22.9 fUSD (inventory
+up to 70k payer); the agent's stayed between 56.8 and 59.4 (inventory 5k to 20k).
+
+**Read the LLM line with care: almost all of it is "quote wider", and this taker model makes width nearly free.** Noise takers
+here trade at any price, so a wider spread loses no noise flow and only turns away informed takers. `pnpm --filter
+@fixpoint/replay sensitivity` reruns the agent with constant perceivers (diagnostic only, not hashed):
+
+| agent perceiver | agent PnL |
+|---|---|
+| the tape | 96.40 |
+| the tape with its pause removed | 96.26 |
+| constant spread ×2.5, size ×0.5 (always "stressed") | 90.99 |
+| constant spread ×2.5, size ×1 | 182.21 |
+| constant spread ×1.5, size ×0.5 (the cautious fallback) | 38.32 |
+| constant spread ×1, size ×0.5 | 11.88 |
+
+So the LLM's timing adds about 5 fUSD over always widening ×2.5, and the pause adds about 0.1 fUSD. Its size cuts cost money in
+this model (×2.5 at full size makes 182). The headline +72 says more about price-insensitive noise flow than about the LLM's
+judgement. A taker model whose noise flow thins out as spreads widen would shrink this line, and we have not built one. The
+parameters were not tuned after the tape was recorded.
 
 ## Run
 
@@ -108,6 +150,8 @@ writes or checks the committed hash.
 pnpm replay -- --mock         # no LLM: quant core only
 pnpm replay                   # with replay/llm-tape.json; writes results/oct2025.json and OVERWRITES results/oct2025.hash
 pnpm replay -- --check        # with the tape; fails unless the hash equals the committed one
+pnpm --filter @fixpoint/replay record-tape                 # re-record llm-tape.json (needs GEMINI_API_KEY; changes the result)
+pnpm --filter @fixpoint/replay sensitivity                 # the constant-perceiver diagnostic above
 pnpm --filter @fixpoint/replay exec tsx src/seed-cli.ts   # rebuild data/seed-history.json (D22) from data/seed/*.csv
 ```
 
@@ -120,4 +164,9 @@ intended change.
 ## Data
 
 `data/{binance,bybit,hyperliquid}.csv`: HBAR perpetual funding 2025-07-01 to 2025-10-21 (C3: OKX has no history that far back).
+`data/headlines.json`: 14 real headlines from 2025-10-01 to 2025-10-17, each with its publication time (UTC, from the page's
+`datePublished` or byline), source and URL; every URL was opened while curating. Sources: The Block (9), Bloomberg via Bloomberg
+Law and Bloomberg Government (3), CoinDesk (1), FXStreet (1). One gap: Bloomberg Law shows only the time of the version it
+serves, so the tariff story carries the time of its third version (23:10Z), not of the first post. The LLM sees at most 5
+headlines from the last 24 h before each decision, inside the prompt's untrusted-headlines block.
 `data/seed/*.csv` (+ OKX) feed `data/seed-history.json`, the last 180 days of the 8h benchmark that the live MM and hedger prepend (D22).
