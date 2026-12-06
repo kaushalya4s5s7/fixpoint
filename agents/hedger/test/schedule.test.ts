@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fundingSwapInterface } from "@fixpoint/shared";
-import { approveLargeParams } from "../src/schedule";
+import { PrivateKey } from "@hashgraph/sdk";
+import { approveLargeParams, buildLargeApprovalSchedule } from "../src/schedule";
 
 const taker = "0x" + "bb".repeat(20);
 
@@ -16,5 +17,19 @@ describe("approveLargeParams", () => {
     expect(() => approveLargeParams(taker, 0n, 1n)).toThrow(/notional/);
     expect(() => approveLargeParams(taker, 2n ** 60n, 1n)).toThrow(/notional/);
     expect(() => approveLargeParams("0.0.5", 10n ** 9n, 1n)).toThrow(/taker/);
+  });
+});
+
+describe("buildLargeApprovalSchedule", () => {
+  it("payer = approver, admin key = hedger (so a stale schedule can be deleted), memo names the DECISION", () => {
+    const admin = PrivateKey.generateECDSA().publicKey;
+    const tx = buildLargeApprovalSchedule({ contract: "0x" + "22".repeat(20), taker, notionalUnits: 10n ** 10n, decisionSeq: 31n, approverId: "0.0.1234", ttlS: 1800 }, admin, 1_765_000_000_000);
+    expect(tx.payerAccountId?.toString()).toBe("0.0.1234");
+    expect(tx.adminKey?.toString()).toBe(admin.toString());
+    expect(tx.getScheduleMemo).toBe("fixpoint large hedge decision #31");
+    expect(tx.expirationTime?.seconds.toNumber()).toBe(1_765_000_000 + 1800);
+  });
+  it("refuses decisionSeq 0 before building anything", () => {
+    expect(() => buildLargeApprovalSchedule({ contract: "0x" + "22".repeat(20), taker, notionalUnits: 10n ** 10n, decisionSeq: 0n, approverId: "0.0.1", ttlS: 1 }, PrivateKey.generateECDSA().publicKey)).toThrow(/decisionSeq/);
   });
 });
