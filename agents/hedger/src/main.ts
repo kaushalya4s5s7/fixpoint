@@ -32,6 +32,19 @@ export function makeSubmitDecision(submit: (msg: DecisionMsg) => Promise<{ seq: 
   return async (body) => (await submit(fitDecision({ v: 1, ts: Date.now(), nonce: makeNonce(), ...body }))).seq;
 }
 
+/**
+ * The open action: margin top-up (D18), then open(…, decisionSeq). Called only after a HEDGE DECISION is on HCS, which is
+ * the only link the funding has (D13 amendment). A failed top-up is logged and the open still goes ahead: the contract
+ * checks initial margin and reverts InsufficientMargin if it is short, so this cannot fail open.
+ */
+export function makeOpen(topUp: () => Promise<bigint>, send: HedgerDeps["open"], log: HedgerDeps["log"]): HedgerDeps["open"] {
+  return async (best, units, seq) => {
+    try { const added = await topUp(); if (added > 0n) log("margin_topped_up", { units: added, decisionSeq: seq }); }
+    catch (e) { log("topup_failed", { error: String(e).slice(0, 200), decisionSeq: seq }); }
+    return send(best, units, seq);
+  };
+}
+
 /** replay/data/seed-history.json (D22): a bare array or { apr: [...] }. Anything malformed → no seed (logged by the caller). */
 export function parseSeedHistory(raw: unknown): number[] {
   const arr = Array.isArray(raw) ? raw : (raw as { apr?: unknown } | null)?.apr;
@@ -76,10 +89,8 @@ async function main() {
   const seedFile = path.resolve(repoRoot, cfg.SEED_HISTORY_FILE);
   const seed = fs.existsSync(seedFile) ? parseSeedHistory(JSON.parse(fs.readFileSync(seedFile, "utf8"))) : [];
   if (!seed.length) log("seed_missing", { seedFile });
-  let topped = 0n;
-  try { topped = await topUpMargin(cfg, client, wallet, swap, fusdToUnits(cfg.TARGET_MARGIN)); }
-  catch (e) { log("topup_failed", { error: String(e).slice(0, 200) }); } // opens then revert InsufficientMargin: fail closed
-  log("start", { seedPoints: seed.length, toppedUpUnits: topped, hedger: wallet.address });
+  // No margin top-up here: funding carries no decisionSeq, so it runs only inside open, after a HEDGE DECISION (D13 amendment).
+  log("start", { seedPoints: seed.length, hedger: wallet.address });
   let rateCache: TopicEntry[] = [];
   let lastRateSeq: bigint | undefined;
 
@@ -109,12 +120,15 @@ async function main() {
     perceive: (input) => perceiveHedger(input, { model: cfg.LLM_MODEL, timeoutMs: cfg.LLM_TIMEOUT_MS }),
     decide: decideHedge,
     submitDecision: makeSubmitDecision((msg) => submitMessage(client, cfg.TOPIC_DECISIONS, msg)),
-    open: async (best, units, seq) => {
-      await topUpMargin(cfg, client, wallet, swap, fusdToUnits(cfg.TARGET_MARGIN));
-      const tx = await swap.open!(best.quote, best.sig, units, seq, { gasLimit: GAS.open });
-      await tx.wait();
-      return tx.hash as string;
-    },
+    open: makeOpen(
+      () => topUpMargin(cfg, client, wallet, swap, fusdToUnits(cfg.TARGET_MARGIN)),
+      async (best, units, seq) => {
+        const tx = await swap.open!(best.quote, best.sig, units, seq, { gasLimit: GAS.open });
+        await tx.wait();
+        return tx.hash as string;
+      },
+      log,
+    ),
     schedule: (units, seq) => scheduleLargeApproval(client, { contract: cfg.FUNDING_SWAP_ADDRESS, taker: wallet.address, notionalUnits: units, decisionSeq: seq, approverId: cfg.HUMAN_APPROVER_ID, ttlS: SCHEDULE_WAIT_S }),
     log,
   };

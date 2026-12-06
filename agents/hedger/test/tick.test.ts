@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MessageTooLarge } from "@fixpoint/shared";
-import { makeSubmitDecision, parseSeedHistory, tick, type HedgerDeps } from "../src/main";
+import { makeOpen, makeSubmitDecision, parseSeedHistory, tick, type HedgerDeps } from "../src/main";
 import type { HedgeDecision } from "../src/decide";
 
 const decision = (type: "open" | "schedule" | null): HedgeDecision => ({
@@ -88,5 +88,23 @@ describe("parseSeedHistory", () => {
     expect(parseSeedHistory({ apr: [0.3], from: "x" })).toEqual([0.3]);
     expect(parseSeedHistory({ apr: [0.3, "x"] })).toEqual([]);
     expect(parseSeedHistory(null)).toEqual([]);
+  });
+});
+
+describe("makeOpen (margin top-up only after a HEDGE DECISION, D13 amendment)", () => {
+  const best = { quote: {} as any, sig: "0x", quoteSeq: 1n, decisionSeq: 1 };
+  it("tops up, then opens with the DECISION seq", async () => {
+    const order: string[] = [];
+    const open = makeOpen(async () => { order.push("topup"); return 5n; }, async (_b, u, seq) => { order.push(`open ${u} ${seq}`); return "0xh"; }, () => {});
+    expect(await open(best, 7n, 31n)).toBe("0xh");
+    expect(order).toEqual(["topup", "open 7 31"]);
+  });
+  it("a failed top-up is logged and the open is still attempted (the contract enforces IM)", async () => {
+    const logs: string[] = [];
+    const send = vi.fn(async () => "0xh");
+    const open = makeOpen(async () => { throw new Error("AMOUNT_EXCEEDS_ALLOWANCE"); }, send, (e) => logs.push(e));
+    expect(await open(best, 7n, 31n)).toBe("0xh");
+    expect(send).toHaveBeenCalledWith(best, 7n, 31n);
+    expect(logs).toContain("topup_failed");
   });
 });
