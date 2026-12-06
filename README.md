@@ -212,7 +212,7 @@ Details are in [`replay/README.md`](replay/README.md).
 You need Node 24 ([`.nvmrc`](.nvmrc)) and pnpm 9.
 
 ```bash
-git clone <this repo> && cd fixpoint
+git clone https://github.com/kaushalya4s5s7/fixpoint.git && cd fixpoint
 pnpm install
 
 # 1. Rule 2 on live testnet data. Reads only the public mirror node: no keys, no .env.
