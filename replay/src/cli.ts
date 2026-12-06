@@ -39,11 +39,18 @@ for (const k of ["passive", "agent"] as const) {
   const s = r.summary[k];
   console.log(`${k.padEnd(12)} ${fmt(s.pnl).padStart(16)} ${fmt(s.maxDrawdown).padStart(14)} ${String(s.fills).padStart(7)} ${fmt(s.volume).padStart(8)}`);
 }
-console.log(`agent − passive: ${fmt(r.summary.agentMinusPassive)} fUSD`);
+console.log(`agent − passive: ${fmt(r.summary.agentMinusPassive)} fUSD = quant skew/σ + LLM − cost of failing closed`);
 const d = r.summary.decomposition;
 const opt = (x: number | null) => (x === null ? "n/a (no tape)" : `${fmt(x)} fUSD`);
-console.log(`decomposition (D30): passive ${fmt(d.passivePnl)} | agent quant-only ${fmt(d.agentQuantOnlyPnl)} | agent with tape ${opt(d.agentTapePnl)}`);
-console.log(`  quant contribution (quant-only − passive) ${fmt(d.quantContribution)} fUSD; LLM contribution (tape − quant-only) ${opt(d.llmContribution)}`);
+const sgn = (x: number) => `${x >= 0 ? "+" : "−"}${fmt(Math.abs(x))}`;
+console.log("decomposition (D30), fUSD:");
+console.log(`  passive, quotes while the contract is fresh   ${fmt(d.passiveIsFreshPnl)}`);
+console.log(`  passive, no post → no trade (agent's rule)     ${fmt(d.passiveNoPostNoTradePnl)}`);
+console.log(`  agent, quant core only                        ${fmt(d.agentQuantOnlyPnl)}`);
+console.log(`  agent, with the LLM tape                      ${opt(d.agentTapePnl)}`);
+console.log(`  cost of failing closed (passive fresh − passive no-post)   ${fmt(d.failClosedCost)} (counts against the agent)`);
+console.log(`  quant skew/σ (quant-only − passive no-post)                ${sgn(d.quantSkewSigma)}`);
+console.log(`  LLM (tape − quant-only)                                    ${d.llmContribution === null ? "n/a (no tape)" : sgn(d.llmContribution)}`);
 console.log(`hash ${r.hash}`);
 
 const hashFile = path.join(RESULTS_DIR, "oct2025.hash");

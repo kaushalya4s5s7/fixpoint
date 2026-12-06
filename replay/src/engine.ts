@@ -28,12 +28,18 @@ export interface PeriodRow {
 }
 export interface MmSummary { pnl: number; maxDrawdown: number; fills: number; volume: number; openAtEnd: number }
 /**
- * D30 PnL decomposition, whole fUSD. quantContribution = agentQuantOnlyPnl − passivePnl (skew, caps and the A–S σ path; the base
- * spread is the same for both). llmContribution = agentTapePnl − agentQuantOnlyPnl. With no LLM perceiver (mock run) the tape
- * line and the LLM contribution are null.
+ * D30 PnL decomposition, whole fUSD, all books from one run (one hash). Two passive books share the quoting rule and differ only in
+ * when they may quote: `passiveIsFreshPnl` quotes whenever the contract accepts opens (the headline baseline), and
+ * `passiveNoPostNoTradePnl` quotes only in periods with a posted rate, as the agent does. Then:
+ * - failClosedCost = passive(isFresh) − passive(no post, no trade): what the fail-closed rule (rule 3) costs, measured on the passive.
+ * - quantSkewSigma = quant-only − passive(no post, no trade): A–S skew, caps and the σ path, with the same freshness rule on both.
+ * - llmContribution = tape − quant-only.
+ * So agent − passive(isFresh) = quantSkewSigma + llmContribution − failClosedCost. With no LLM perceiver (mock run) the tape line
+ * and llmContribution are null (and agent = quant-only).
  */
 export interface Decomposition {
-  passivePnl: number; agentQuantOnlyPnl: number; agentTapePnl: number | null; quantContribution: number; llmContribution: number | null;
+  passiveIsFreshPnl: number; passiveNoPostNoTradePnl: number; failClosedCost: number; quantSkewSigma: number;
+  agentQuantOnlyPnl: number; agentTapePnl: number | null; llmContribution: number | null;
 }
 export interface ReplayResult {
   meta: { windowStart: string; windowEnd: string; periodSeconds: number; nPeriods: number; venues: string[]; dataHash: string; cfg: ReplayConfig };
@@ -92,7 +98,8 @@ function makeAgent(perceive: Perceiver, cfg: ReplayConfig) {
  * Passive LP vs the Fixpoint MM over the same benchmark series and the same seeded taker flow. The Fixpoint MM is the live
  * agent's `buildPerceptionInput` + `decideMm`, unchanged. `perceive` supplies the raw LLM output (the tape, or a stand-in in
  * tests); null means no LLM: the agent runs on the quant core alone (`mockCalmPerceiver`). With a perceiver, a second, quant-only
- * agent runs alongside on its own book and taker stream, for the D30 decomposition (it is not in the per-period rows).
+ * agent runs alongside on its own book and taker stream; an old-rule passive always does. Both feed only the D30 decomposition
+ * (they are not in the per-period rows).
  */
 export async function runReplay(input: { venues: VenueSeries[]; headlines: Headline[]; cfg: ReplayConfig }, perceive: Perceiver | null): Promise<ReplayResult> {
   const { venues, headlines, cfg } = input;
@@ -103,9 +110,11 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
   const heads = headlines.map((h) => ({ atS: h.ts, text: h.text }));
 
   const passive = new Book(), rngP = mulberry32(cfg.takerSeed);
+  // The passive under the old "no post, no trade" rule (the agent's freshness rule), for failClosedCost. Own stream, same seed.
+  const passiveOld = new Book(), rngPO = mulberry32(cfg.takerSeed);
   const agent = makeAgent(perceive ?? mockCalmPerceiver, cfg);
   const quantOnly = perceive === null ? null : makeAgent(mockCalmPerceiver, cfg);
-  const books = [passive, agent.book, ...(quantOnly ? [quantOnly.book] : [])];
+  const books = [passive, passiveOld, agent.book, ...(quantOnly ? [quantOnly.book] : [])];
   const history: number[] = [];
   const rows: PeriodRow[] = [];
   let lastPostS: number | null = null; // postedAt of the contract's last posted period (posts land on the grid time)
@@ -125,6 +134,9 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
     // Passive LP (D30): the agent's calm, flat A–S half-spread around theo; no skew, no LLM, no pause.
     const pq: Quotes = quoting && contractFresh
       ? passiveQuotes(history, { nPeriods: n, params: cfg.quote, inventory: passive.inventory(), inventoryPeriods: passive.notionalPeriods(), caps: cfg.caps })
+      : { receiver: null, payer: null };
+    const poq: Quotes = quoting && fresh
+      ? passiveQuotes(history, { nPeriods: n, params: cfg.quote, inventory: passiveOld.inventory(), inventoryPeriods: passiveOld.notionalPeriods(), caps: cfg.caps })
       : { receiver: null, payer: null };
 
     // Fixpoint MM(s): the live agent's perception input and decideMm, unchanged.
@@ -155,6 +167,7 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
       return fills;
     };
     const pf = fill(passive, rngP, pq);
+    fill(passiveOld, rngPO, poq);
     const af = fill(agent.book, agent.rng, a.quotes);
     if (quantOnly) fill(quantOnly.book, quantOnly.rng, qo ? qo.quotes : { receiver: null, payer: null });
 
@@ -172,8 +185,10 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
   };
   const qoCash = (quantOnly ?? agent).book.cash;
   const decomposition: Decomposition = {
-    passivePnl: r6(passive.cash), agentQuantOnlyPnl: r6(qoCash), agentTapePnl: quantOnly ? r6(agent.book.cash) : null,
-    quantContribution: r6(qoCash - passive.cash), llmContribution: quantOnly ? r6(agent.book.cash - qoCash) : null,
+    passiveIsFreshPnl: r6(passive.cash), passiveNoPostNoTradePnl: r6(passiveOld.cash),
+    failClosedCost: r6(passive.cash - passiveOld.cash), quantSkewSigma: r6(qoCash - passiveOld.cash),
+    agentQuantOnlyPnl: r6(qoCash), agentTapePnl: quantOnly ? r6(agent.book.cash) : null,
+    llmContribution: quantOnly ? r6(agent.book.cash - qoCash) : null,
   };
   const summary = { passive: summarize(passive, "passive"), agent: summarize(agent.book, "agent"), agentMinusPassive: r6(agent.book.cash - passive.cash), decomposition };
   const meta = {

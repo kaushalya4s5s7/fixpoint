@@ -65,17 +65,27 @@ describe("runReplay", () => {
     expect(first.passive.bid).toBe(first.agent.bid);
     expect(first.passive.ask).toBe(first.agent.ask);
   });
-  it("decomposes PnL: passive, agent quant-only, agent with the LLM perceiver; LLM contribution = LLM run − quant-only (D30)", async () => {
-    const llm = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
-    const quantOnly = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, null);
-    const calmLlm = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, mockCalmPerceiver);
+  it("decomposes PnL in one run: two passive rules, quant-only, tape; the parts add up to agent − passive (D30)", async () => {
+    // A DEGRADED gap (venue c misses k = 250..251) so the two passive rules differ.
+    const gap = [VENUES[0]!, VENUES[1]!, { id: "c", rows: VENUES[2]!.rows.filter((_, k) => k < 250 || k > 251) }];
+    const llm = await runReplay({ venues: gap, headlines: [], cfg: CFG }, panicNearCrash);
+    const quantOnly = await runReplay({ venues: gap, headlines: [], cfg: CFG }, null);
+    const calmLlm = await runReplay({ venues: gap, headlines: [], cfg: CFG }, mockCalmPerceiver);
     const d = llm.summary.decomposition;
-    expect(d.passivePnl).toBe(llm.summary.passive.pnl);
+    expect(d.passiveIsFreshPnl).toBe(llm.summary.passive.pnl);
     expect(d.agentTapePnl).toBe(llm.summary.agent.pnl);
     expect(d.agentQuantOnlyPnl).toBe(quantOnly.summary.agent.pnl);
+    // The old-rule passive is a separate book: it never quotes without a post, so it differs from the isFresh passive here.
+    expect(d.passiveNoPostNoTradePnl).not.toBe(d.passiveIsFreshPnl);
+    expect(d.failClosedCost).toBeCloseTo(d.passiveIsFreshPnl - d.passiveNoPostNoTradePnl, 6);
+    expect(d.quantSkewSigma).toBeCloseTo(d.agentQuantOnlyPnl - d.passiveNoPostNoTradePnl, 6);
     expect(d.llmContribution).toBeCloseTo(d.agentTapePnl! - d.agentQuantOnlyPnl, 6);
-    expect(d.quantContribution).toBeCloseTo(d.agentQuantOnlyPnl - d.passivePnl, 6);
     expect(d.llmContribution).not.toBe(0); // the panic perceiver pauses through the crash
+    // agent − passive(isFresh) = quant skew/σ + LLM − fail-closed cost.
+    expect(llm.summary.agentMinusPassive).toBeCloseTo(d.quantSkewSigma + d.llmContribution! - d.failClosedCost, 5);
+    // The same numbers whatever else runs alongside: the old-rule passive has its own taker stream.
+    expect(quantOnly.summary.decomposition.passiveNoPostNoTradePnl).toBe(d.passiveNoPostNoTradePnl);
+    expect(quantOnly.summary.decomposition.passiveIsFreshPnl).toBe(d.passiveIsFreshPnl);
     // No LLM (null): the agent is the quant-only run and the tape line stays empty.
     expect(quantOnly.summary.decomposition).toMatchObject({ agentQuantOnlyPnl: quantOnly.summary.agent.pnl, agentTapePnl: null, llmContribution: null });
     // An always-calm "LLM" adds nothing over the quant core.

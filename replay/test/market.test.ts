@@ -108,6 +108,14 @@ describe("passiveQuotes", () => {
     expect(long.receiver!.fixedApr).toBe(flat.receiver!.fixedApr);
     expect(long.payer!.fixedApr).toBe(flat.payer!.fixedApr);
   });
+  it("returns no quotes (does not throw) on short or non-finite history", () => {
+    const args = { nPeriods: 9, params: QUOTE, inventory: 0, inventoryPeriods: 0, caps: big };
+    for (const h of [[], [0.1, 0.2], [...hist.slice(0, 100), Number.NaN, ...hist.slice(100)], [...hist, Number.POSITIVE_INFINITY]]) {
+      const q = passiveQuotes(h, args);
+      expect(q.receiver).toBeNull();
+      expect(q.payer).toBeNull();
+    }
+  });
   it("drops a side that would breach a cap after a full fill (no buffer, no M5 exception)", () => {
     const atCap = passiveQuotes(hist, { nPeriods: 9, params: QUOTE, inventory: 495_000, inventoryPeriods: 0, caps: { maxInventory: 500_000, maxDv01: 1e9 } });
     expect(atCap.receiver).toBeNull(); // +10k → 505k > 500k

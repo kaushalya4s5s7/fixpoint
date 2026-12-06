@@ -9,24 +9,28 @@ live rule (`quant.computeBenchmark`). Output: `results/oct2025.json` and its has
 
 - **Passive LP:** each period it quotes around the quant theo with the half-spread the agent would quote when calm and flat:
   quant `buildQuotes` at inventory 0, spread and size multipliers 1, the live quote defaults (same σ fit, same A–S term, same
-  `minHalfSpread` floor). Fixed size (the base size), no inventory skew, no LLM, no pause. The two MMs start from the same
+  `minHalfSpread` floor). Fixed size (the base size), no inventory skew, no LLM, no pause. Short or non-finite history gives
+  no quotes (like the agent's short-history / quote-error SKIP). The two MMs start from the same
   base spread, so the passive is not narrower by construction. (Before D30 the passive quoted a fixed 0.02 APR half-spread
   against the agent's calm ~0.025, and most of the agent's lead came from that width gap.)
 - **Fixpoint MM:** the live agent. It adds Avellaneda–Stoikov inventory skew, the buffered caps check, and the LLM perception
   (widen, shrink, pause; clamped in code).
 
-The summary splits the result (D30, decided before any tape was recorded):
+The summary splits the result into books that all run in one deterministic pass (one hash; D30, decided before any tape was
+recorded). Every book faces the same taker stream (its own `mulberry32(takerSeed)` copy):
 
 | line | what it is |
 |---|---|
-| passive | the passive LP's PnL |
-| agent quant-only | the agent with `mockCalmPerceiver` (always calm: the quant core alone) |
-| agent with tape | the agent with the recorded LLM tape (`pnpm replay`; empty on a `--mock` run) |
-| quant contribution | quant-only − passive |
-| LLM contribution | tape − quant-only |
+| passive (isFresh) | the headline baseline: the passive LP, quoting whenever the contract accepts opens |
+| passive (no post, no trade) | the same passive LP under the agent's freshness rule: it never quotes in a period without a posted rate |
+| agent, quant-only | the agent with `mockCalmPerceiver` (always calm: the quant core alone) |
+| agent, with tape | the agent with the recorded LLM tape (`pnpm replay`; empty on a `--mock` run) |
+| cost of failing closed | passive (isFresh) − passive (no post, no trade): what rule 3 costs, measured on the passive; it counts against the agent |
+| quant skew/σ | agent quant-only − passive (no post, no trade): A–S inventory skew, buffered caps and the σ path, with the same freshness rule on both sides |
+| LLM | agent with tape − agent quant-only |
 
-A tape run also runs the quant-only agent alongside it (its own book, the same taker stream), so every line comes from one
-deterministic run and is covered by its hash.
+These add up: agent − passive (isFresh) = quant skew/σ + LLM − cost of failing closed. A negative agent − passive therefore does
+not by itself mean the skew loses money; read the three parts.
 
 ## Conventions
 
@@ -39,20 +43,20 @@ deterministic run and is covered by its hash.
     now − postedAt of the last posted period ≤ `staleAfter` (2 periods, as deployed). It keeps quoting through a gap of up to 2
     periods and stands aside once the contract is stale. Each row records `contractFresh`.
   - A period with no post pays nothing to either book.
-  - **Cost of the agent's caution on this data:** one period, 2025-10-11T00 (DEGRADED, hours after the 2025-10-10 liquidation cascade). The
-    passive quotes there and fills 2 swaps (3 more fills over the run); the agent SKIPs. On the mock run that period is worth
-    about 14.0 fUSD to the passive (37.44 vs 23.46 if it had stood aside too), and it decides the sign of agent − passive.
-  - **Sensitivity (old convention, neither MM trades without a posted rate):** passive 23.46, agent quant-only 24.05,
-    agent − passive +0.60 fUSD. That convention favoured our agent, so D30 replaced it.
+  - **Cost of the agent's caution on this data:** one period, 2025-10-11T00 (DEGRADED, hours after the 2025-10-10 liquidation
+    cascade). The isFresh passive quotes there and fills 2 swaps (3 more fills over the run); the agent SKIPs. That is the
+    "cost of failing closed" line: about 13.98 fUSD (passive 37.44 vs 23.46 under the no-post rule, mock run).
+  - The old convention (neither MM trades without a posted rate) is still reported, as the "passive (no post, no trade)" book.
+    It favoured our agent as a headline, so D30 replaced it there.
 - Each quote fills at most once (nonce). Fills go through the contract's `open` checks: inventory and DV01 caps without buffer,
   with the D29 M5 exception (a fill that strictly reduces |risk| passes above a cap), `MIN_NOTIONAL` 100 fUSD, `MAX_LIVE` 32 live
   swaps, and 8 live swaps per taker (D27). The passive drops a quoting side if a full fill would breach a cap (no buffer, and no
   M5 exception on the quoting side); the agent uses its own buffered check (`buildQuotes`).
 - **What binds on this data.** Peak |inventory| is 70k fUSD (cap 500k), peak DV01 about 0.06 fUSD/bp (cap 4.8), and there are at most
-  15 live swaps (`MAX_LIVE` 32). So the inventory and DV01 caps, `MAX_LIVE` and M5 never bind here; they are covered by unit tests
+  15 live swaps in any book (15 for the isFresh passive, 13 for the no-post passive and the agent; `MAX_LIVE` 32). So the inventory and DV01 caps, `MAX_LIVE` and M5 never bind here; they are covered by unit tests
   only (`test/market.test.ts`). The 8-per-taker limit does bind: taker 0 is refused one fill in each book (mock run).
 - **Settlement** uses the contract's formula through the shared `periodPaymentUnits`: fUSD base units, rates as WAD rounded to
-  1e-9 APR (like a quote), truncation toward zero, accumulated as integers. Both books use the same path.
+  1e-9 APR (like a quote), truncation toward zero, accumulated as integers. Every book uses the same path.
 - **Takers.** A fixed population of 4 accounts. Each period every account draws once: 3 uniform draws from
   `mulberry32(takerSeed)`, always consumed, so every book sees the same stream. With probability 0.3 a taker is informed: it sees
   every realized floating rate over the swap's tenor (all 9 future periods) and takes the side with positive total edge, if any.
