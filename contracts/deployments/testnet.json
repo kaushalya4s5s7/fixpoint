@@ -1,0 +1,13 @@
+{
+  "address": "0x0a52613CfC352B932c75D8302d96e3ed4a4aDba2",
+  "period": "300",
+  "caps": {
+    "maxInventoryNotional": "500000000000",
+    "maxDv01": "50000",
+    "maxJumpWad": "500000000000000000",
+    "staleAfter": "600",
+    "stressMoveWad": "500000000000000000",
+    "largeNotional": "50000000000"
+  },
+  "deployedAt": "2026-12-06T08:07:08.600Z"
+}
