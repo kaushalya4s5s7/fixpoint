@@ -1,5 +1,6 @@
 import { expect } from "chai";
-import { loadFixture } from "@nomicfoundation/hardhat-network-helpers";
+import { ethers } from "hardhat";
+import { loadFixture, setBalance } from "@nomicfoundation/hardhat-network-helpers";
 import { apr, post, quote, readyFixture, sign, U } from "./fixture";
 
 const BOUND = 4_000_000n; // shared GAS.settle request (docs/08-interface-requests.md); Hedera per-tx limit is 15M
@@ -36,5 +37,42 @@ describe("gas", () => {
     expect(rc!.gasUsed).to.be.lessThan(BOUND);
     expect((await fx.swap.liveSwapIds()).length).to.equal(0);
     for (const t of fx.extra) expect(await fx.swap.margin(t.address)).to.equal(0);
+  });
+
+  /** 32 distinct takers (random wallets), one swap each: IM is computed for 32 loser accounts, the worst case for pass 2. */
+  async function distinct32(fx: Awaited<ReturnType<typeof readyFixture>>, deposit: bigint, notional: bigint) {
+    const swapAddr = await fx.swap.getAddress();
+    for (let i = 1n; i <= 32n; i++) {
+      const w = ethers.Wallet.createRandom().connect(ethers.provider);
+      await setBalance(w.address, 10n ** 20n);
+      await fx.token.mint(w.address, deposit);
+      await fx.token.connect(w).approve(swapAddr, deposit);
+      await fx.swap.connect(w).deposit(deposit);
+      const q = await quote(fx, { nonce: i });
+      await fx.swap.connect(w).open(q, await sign(fx, q), notional, 1);
+    }
+    expect((await fx.swap.liveSwapIds()).length).to.equal(32);
+  }
+
+  it(`settle with 32 distinct losing takers, all kept, stays under ${BOUND}`, async () => {
+    const fx = await loadFixture(readyFixture);
+    await distinct32(fx, 100n * U, 10_000n * U);
+    await fx.swap.settle(fx.p0);
+    await post(fx, fx.p0 + 1n, apr(0.20), 2); // every taker (RECEIVER) loses a little
+    const rc = await (await fx.swap.settle(fx.p0 + 1n)).wait();
+    console.log(`      settle(32 distinct losers, none closed) gasUsed = ${rc!.gasUsed}`);
+    expect(rc!.gasUsed).to.be.lessThan(BOUND);
+    expect((await fx.swap.liveSwapIds()).length).to.equal(32);
+  });
+
+  it(`settle with 32 distinct losing takers, all liquidated with close-outs, stays under ${BOUND}`, async () => {
+    const fx = await loadFixture(readyFixture);
+    await distinct32(fx, 600_000n, 10_000n * U); // 0.6 fUSD each; IM 0.571
+    await fx.swap.settle(fx.p0);
+    await post(fx, fx.p0 + 1n, apr(5.0), 2, true);
+    const rc = await (await fx.swap.settle(fx.p0 + 1n)).wait();
+    console.log(`      settle(32 distinct losers, all liquidated) gasUsed = ${rc!.gasUsed}`);
+    expect(rc!.gasUsed).to.be.lessThan(BOUND);
+    expect((await fx.swap.liveSwapIds()).length).to.equal(0);
   });
 });
