@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
 import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
-import { apr, CAPS, quote, readyFixture, sign, U } from "./fixture";
+import { apr, CAPS, MIN_NOTIONAL, quote, readyFixture, sign, U } from "./fixture";
 
 describe("open", () => {
   it("pins the EIP-712 type string shared with packages/shared", async () => {
@@ -32,16 +32,16 @@ describe("open", () => {
   });
 
   const cases: [string, (fx: any) => Promise<[any, string, bigint, number, any?]>][] = [
-    ["MissingDecision", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q), 1n * U, 0]; }],
-    ["WrongMm", async (fx) => { const q = await quote(fx, { mm: fx.other.address }); return [q, await sign(fx, q), 1n * U, 1]; }],
-    ["BadSide", async (fx) => { const q = await quote(fx, { side: 2 }); return [q, await sign(fx, q), 1n * U, 1]; }],
-    ["QuoteExpired", async (fx) => { const q = await quote(fx, { expiry: 1n }); return [q, await sign(fx, q), 1n * U, 1]; }],
+    ["MissingDecision", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q), MIN_NOTIONAL, 0]; }],
+    ["WrongMm", async (fx) => { const q = await quote(fx, { mm: fx.other.address }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
+    ["BadSide", async (fx) => { const q = await quote(fx, { side: 2 }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
+    ["QuoteExpired", async (fx) => { const q = await quote(fx, { expiry: 1n }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
     ["ExceedsQuoteSize", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q), q.maxNotional + 1n, 1]; }],
     ["ExceedsQuoteSize", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q), 0n, 1]; }],
-    ["WrongStartPeriod", async (fx) => { const q = await quote(fx, { startPeriod: 100n }); return [q, await sign(fx, q), 1n * U, 1]; }],
-    ["WrongStartPeriod", async (fx) => { const q = await quote(fx, { tenorPeriods: 0n }); return [q, await sign(fx, q), 1n * U, 1]; }],
-    ["BadSignature", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q, fx.other), 1n * U, 1]; }],
-    ["BadSignature", async (fx) => { const q = await quote(fx); const sig = await sign(fx, q); return [{ ...q, fixedAprWad: apr(0.2) }, sig, 1n * U, 1]; }],
+    ["WrongStartPeriod", async (fx) => { const q = await quote(fx, { startPeriod: 100n }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
+    ["WrongStartPeriod", async (fx) => { const q = await quote(fx, { tenorPeriods: 0n }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
+    ["BadSignature", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q, fx.other), MIN_NOTIONAL, 1]; }],
+    ["BadSignature", async (fx) => { const q = await quote(fx); const sig = await sign(fx, q); return [{ ...q, fixedAprWad: apr(0.2) }, sig, MIN_NOTIONAL, 1]; }],
   ];
   for (const [err, build] of cases) {
     it(`reverts ${err}`, async () => {
@@ -55,18 +55,18 @@ describe("open", () => {
     const fx = await loadFixture(readyFixture);
     const q = await quote(fx);
     const sig = await sign(fx, q);
-    await fx.swap.connect(fx.taker).open(q, sig, 1n * U, 1);
-    await expect(fx.swap.connect(fx.taker).open(q, sig, 1n * U, 2)).to.be.revertedWithCustomError(fx.swap, "NonceUsed");
+    await fx.swap.connect(fx.taker).open(q, sig, MIN_NOTIONAL, 1);
+    await expect(fx.swap.connect(fx.taker).open(q, sig, MIN_NOTIONAL, 2)).to.be.revertedWithCustomError(fx.swap, "NonceUsed");
     const q2 = await quote(fx, { nonce: 2n });
     await fx.swap.connect(fx.mm).cancelNonce(2);
-    await expect(fx.swap.connect(fx.taker).open(q2, await sign(fx, q2), 1n * U, 3)).to.be.revertedWithCustomError(fx.swap, "NonceUsed");
+    await expect(fx.swap.connect(fx.taker).open(q2, await sign(fx, q2), MIN_NOTIONAL, 3)).to.be.revertedWithCustomError(fx.swap, "NonceUsed");
   });
 
   it("reverts MmPaused while paused", async () => {
     const fx = await loadFixture(readyFixture);
     await fx.swap.connect(fx.mm).setPaused(true, 5);
     const q = await quote(fx);
-    await expect(fx.swap.connect(fx.taker).open(q, await sign(fx, q), 1n * U, 1)).to.be.revertedWithCustomError(fx.swap, "MmPaused");
+    await expect(fx.swap.connect(fx.taker).open(q, await sign(fx, q), MIN_NOTIONAL, 1)).to.be.revertedWithCustomError(fx.swap, "MmPaused");
   });
 
   it("enforces the inventory cap and the DV01 cap", async () => {
@@ -100,10 +100,44 @@ describe("open", () => {
       .to.be.revertedWithCustomError(fx.swap, "InsufficientMargin").withArgs(fx.other.address);
   });
 
-  it("caps live swaps at MAX_LIVE", async () => {
+  it("caps live swaps at MAX_LIVE (4 takers × 8)", async () => {
     const fx = await loadFixture(readyFixture);
-    for (let i = 1n; i <= 32n; i++) { const q = await quote(fx, { nonce: i }); await fx.swap.connect(fx.taker).open(q, await sign(fx, q), 1n * U, 1); }
+    let nonce = 1n;
+    for (const t of [fx.taker, ...fx.extra.slice(0, 3)]) {
+      if (t !== fx.taker) await fx.swap.connect(t).deposit(1_000n * U);
+      for (let i = 0; i < 8; i++) { const q = await quote(fx, { nonce: nonce++ }); await fx.swap.connect(t).open(q, await sign(fx, q), MIN_NOTIONAL, 1); }
+    }
+    expect((await fx.swap.liveSwapIds()).length).to.equal(32);
+    await fx.swap.connect(fx.extra[3]!).deposit(1_000n * U);
     const q = await quote(fx, { nonce: 99n });
-    await expect(fx.swap.connect(fx.taker).open(q, await sign(fx, q), 1n * U, 1)).to.be.revertedWithCustomError(fx.swap, "TooManySwaps");
+    await expect(fx.swap.connect(fx.extra[3]!).open(q, await sign(fx, q), MIN_NOTIONAL, 1)).to.be.revertedWithCustomError(fx.swap, "TooManySwaps");
+  });
+
+  describe("C1 / D27: no dust griefing", () => {
+    it("rejects a fill below MIN_NOTIONAL (100 fUSD), even a 1-unit dust fill with no margin", async () => {
+      const fx = await loadFixture(readyFixture);
+      const q = await quote(fx);
+      const sig = await sign(fx, q);
+      expect(await fx.swap.MIN_NOTIONAL()).to.equal(MIN_NOTIONAL);
+      await expect(fx.swap.connect(fx.other).open(q, sig, 1n, 1)).to.be.revertedWithCustomError(fx.swap, "ExceedsQuoteSize");
+      await expect(fx.swap.connect(fx.taker).open(q, sig, MIN_NOTIONAL - 1n, 1)).to.be.revertedWithCustomError(fx.swap, "ExceedsQuoteSize");
+      await fx.swap.connect(fx.taker).open(q, sig, MIN_NOTIONAL, 1);
+    });
+    it("rejects a fill whose IM rounds to zero (InsufficientMargin)", async () => {
+      const fx = await loadFixture(readyFixture);
+      await fx.swap.setCaps({ ...CAPS, stressMoveWad: 1n }); // IM of a 100 fUSD swap truncates to 0
+      const q = await quote(fx);
+      await expect(fx.swap.connect(fx.taker).open(q, await sign(fx, q), MIN_NOTIONAL, 1))
+        .to.be.revertedWithCustomError(fx.swap, "InsufficientMargin").withArgs(fx.taker.address);
+    });
+    it("limits one taker to 8 live swaps; a 9th reverts TooManySwaps, another taker still fills", async () => {
+      const fx = await loadFixture(readyFixture);
+      expect(await fx.swap.MAX_LIVE_PER_TAKER()).to.equal(8);
+      for (let i = 1n; i <= 8n; i++) { const q = await quote(fx, { nonce: i }); await fx.swap.connect(fx.taker).open(q, await sign(fx, q), MIN_NOTIONAL, 1); }
+      let q = await quote(fx, { nonce: 9n });
+      await expect(fx.swap.connect(fx.taker).open(q, await sign(fx, q), MIN_NOTIONAL, 1)).to.be.revertedWithCustomError(fx.swap, "TooManySwaps");
+      await fx.swap.connect(fx.other).deposit(1_000n * U);
+      await fx.swap.connect(fx.other).open(q, await sign(fx, q), MIN_NOTIONAL, 1);
+    });
   });
 });

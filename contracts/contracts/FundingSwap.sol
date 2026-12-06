@@ -19,6 +19,9 @@ contract FundingSwap is IFundingSwap, EIP712 {
     uint256 internal constant WAD = 1e18;
     uint256 internal constant YEAR = 365 days;
     uint256 public constant MAX_LIVE = 32;
+    uint256 public constant MAX_LIVE_PER_TAKER = 8;   // D27
+    uint256 public constant MIN_NOTIONAL = 100e6;     // 100 fUSD (D27): no dust fills
+    uint256 public constant MAX_NOTIONAL = 1e18;      // explicit bound before the int casts (D27, M6)
     int64 internal constant HTS_SUCCESS = 22;
     bytes32 public constant QUOTE_TYPEHASH = keccak256(
         "Quote(address mm,uint8 side,int256 fixedAprWad,uint256 maxNotional,uint64 tenorPeriods,uint64 startPeriod,uint64 expiry,uint256 nonce)"
@@ -49,6 +52,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
     mapping(uint256 => bool) private _nonceUsed;
     mapping(address => uint256) private _largeAllowance;
     mapping(uint256 => Swap) private _swaps;
+    mapping(address => uint256) private _liveCount; // live swaps per taker (D27)
 
     modifier onlyOwner() {
         if (msg.sender != _owner) revert NotOwner();
@@ -141,7 +145,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
             if (_largeAllowance[msg.sender] < notional) revert LargeNotApproved(decisionSeq);
             _largeAllowance[msg.sender] -= notional;
         }
-        if (_live.length >= MAX_LIVE) revert TooManySwaps();
+        if (_live.length >= MAX_LIVE || _liveCount[msg.sender] >= MAX_LIVE_PER_TAKER) revert TooManySwaps();
         _nonceUsed[q.nonce] = true;
         _applyMmRisk(q.side, notional, q.tenorPeriods);
 
@@ -157,8 +161,10 @@ contract FundingSwap is IFundingSwap, EIP712 {
             live: true
         });
         _live.push(id);
+        _liveCount[msg.sender] += 1;
 
-        if (_margin[msg.sender] < requiredIM(msg.sender)) revert InsufficientMargin(msg.sender);
+        uint256 takerIM = requiredIM(msg.sender);
+        if (takerIM == 0 || _margin[msg.sender] < takerIM) revert InsufficientMargin(msg.sender); // IM 0 = dust (D27)
         if (_margin[_mm] < requiredIM(_mm)) revert InsufficientMargin(_mm);
         emit Opened(id, msg.sender, _mm, q.side, notional, q.fixedAprWad, q.startPeriod, q.tenorPeriods, decisionSeq);
     }
@@ -168,7 +174,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
         if (q.side > 1) revert BadSide();
         if (block.timestamp > q.expiry) revert QuoteExpired();
         if (_nonceUsed[q.nonce]) revert NonceUsed();
-        if (notional == 0 || notional > q.maxNotional) revert ExceedsQuoteSize();
+        if (notional < MIN_NOTIONAL || notional > MAX_NOTIONAL || notional > q.maxNotional) revert ExceedsQuoteSize();
         if (q.startPeriod <= _lastPeriod || q.tenorPeriods == 0) revert WrongStartPeriod();
         if (ECDSA.recover(hashQuote(q), mmSig) != _mm) revert BadSignature();
     }
@@ -230,7 +236,9 @@ contract FundingSwap is IFundingSwap, EIP712 {
         uint256 id = _live[idx];
         Swap storage s = _swaps[id];
         s.live = false;
-        int256 sign = s.payer == _mm ? int256(1) : int256(-1);
+        bool mmPays = s.payer == _mm;
+        int256 sign = mmPays ? int256(1) : int256(-1);
+        _liveCount[mmPays ? s.receiver : s.payer] -= 1;
         _mmInventory -= sign * int256(s.notional);
         _mmNotionalPeriods -= sign * int256(s.notional) * int256(uint256(s.endPeriod - s.startPeriod));
         _live[idx] = _live[_live.length - 1];

@@ -6,9 +6,10 @@ describe("gas", () => {
   it("settle with MAX_LIVE (32) live swaps stays under 6 000 000 gas (Hedera per-tx limit is 15M)", async () => {
     const fx = await loadFixture(readyFixture);
     const maxLive = await fx.swap.MAX_LIVE();
-    for (let i = 1n; i <= maxLive; i++) {
-      const q = await quote(fx, { nonce: i });
-      await fx.swap.connect(fx.taker).open(q, await sign(fx, q), 10_000n * U, 1);
+    let nonce = 1n;
+    for (const t of [fx.taker, ...fx.extra.slice(0, 3)]) { // 4 takers × MAX_LIVE_PER_TAKER (D27)
+      if (t !== fx.taker) await fx.swap.connect(t).deposit(100_000n * U);
+      for (let i = 0; i < 8; i++) { const q = await quote(fx, { nonce: nonce++ }); await fx.swap.connect(t).open(q, await sign(fx, q), 10_000n * U, 1); }
     }
     expect((await fx.swap.liveSwapIds()).length).to.equal(Number(maxLive));
     await fx.swap.settle(100);
