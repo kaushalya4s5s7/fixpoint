@@ -1,0 +1,27 @@
+{
+  "name": "@fixpoint/market-maker",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json",
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@fixpoint/quant": "workspace:^",
+    "@fixpoint/shared": "workspace:^",
+    "@hashgraph/sdk": "^2.81.0",
+    "ethers": "^6",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4",
+    "typescript": "^5.6",
+    "vitest": "^3"
+  }
+}

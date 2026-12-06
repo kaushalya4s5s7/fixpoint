@@ -1,0 +1,19 @@
+{
+  "name": "@fixpoint/quant",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json",
+    "parity:fixtures": "../../../nautilus_lab/.venv/bin/python parity/make_fixtures.py"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4",
+    "typescript": "^5.6",
+    "vitest": "^3.2.7"
+  }
+}

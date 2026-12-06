@@ -1,0 +1,30 @@
+{
+  "name": "@fixpoint/hedger",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json",
+    "start": "tsx src/main.ts",
+    "approve": "tsx src/approve.ts",
+    "approve-direct": "tsx src/approve-direct.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@fixpoint/quant": "workspace:^",
+    "@fixpoint/shared": "workspace:^",
+    "@hashgraph/sdk": "^2.81.0",
+    "ethers": "^6",
+    "long": "^5.3.2",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4",
+    "typescript": "^5.6",
+    "vitest": "^3"
+  }
+}

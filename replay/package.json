@@ -1,0 +1,27 @@
+{
+  "name": "@fixpoint/replay",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -p tsconfig.json",
+    "replay": "tsx src/cli.ts",
+    "fetch-data": "tsx src/fetch/cli.ts",
+    "record-tape": "tsx scripts/record-tape.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4",
+    "typescript": "^5.6",
+    "vitest": "^3"
+  },
+  "dependencies": {
+    "@fixpoint/market-maker": "workspace:^",
+    "@fixpoint/quant": "workspace:^",
+    "@fixpoint/shared": "workspace:^",
+    "zod": "^4"
+  }
+}
