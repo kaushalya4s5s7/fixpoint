@@ -19,6 +19,7 @@ This table also goes into the README. Keep it accurate as the build changes.
 | `cancelNonce` | **Not decision-linked** | A manual/maintenance call by the MM or owner; it carries no `decisionSeq` and `verify` does not check it (D13) |
 | Live-demo rate history | **Seeded** | 180 days of 8h benchmark history are prepended to the 300 s live series (D22) |
 | MM headline input | **Demo topic only** | Live headlines come only from the operator-controlled NEWS topic; no RSS ingestion (`NEWS_SOURCES` / `NEWS_RSS_URLS` from spec §5.5 are not implemented) |
+| Venue staleness check | **Partial** | Binance and Bybit `time` is the server response time, not the time the funding rate was computed, so `VENUE_STALE_SECONDS` catches clock skew and dead responses only; OKX `ts` is likewise a response time, and Hyperliquid has no timestamp (fetch time is used). A venue that serves an old rate with a fresh `time` is not caught by staleness (the MAD outlier rule is the guard) |
 | Swap theo | Model | OU forecast; Hedera has no market quote to compare against |
 | Demand | **None yet** | No one on Hedera holds funding exposure today. This is infrastructure |
 | x402 / ERC-8004 | Stretch | Only if cruxes C6 / C7 pass |
