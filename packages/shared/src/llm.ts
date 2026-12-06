@@ -11,12 +11,15 @@ export type LlmResult<T> = { ok: true; value: T } | { ok: false; error: string }
 export async function askStructured<S extends z.ZodType>(opts: {
   client?: Anthropic; model: string; system: string; user: string; schema: S; timeoutMs: number;
 }): Promise<LlmResult<z.infer<S>>> {
-  const client = opts.client ?? new Anthropic();
   try {
+    // Inside the try: the constructor can throw (e.g. no credentials), and this function must never throw.
+    const client = opts.client ?? new Anthropic();
     const res = await client.messages.parse(
       {
         model: opts.model,
-        max_tokens: 4000,
+        // claude-sonnet-5-5 runs adaptive thinking by default, even at effort "low"; 4000 left too little room for
+        // thinking + JSON. 16000 is the non-streaming default; LLM_TIMEOUT_MS bounds the wall clock anyway.
+        max_tokens: 16000,
         system: opts.system,
         messages: [{ role: "user", content: opts.user }],
         output_config: { effort: "low", format: zodOutputFormat(opts.schema) },
