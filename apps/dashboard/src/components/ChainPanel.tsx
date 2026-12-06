@@ -23,7 +23,10 @@ export function ChainPanel({ chain, events }: { chain: ChainView | null; events:
                 <span className="num w-16 shrink-0 text-xs text-faint">{clock(e.ts)}</span>
                 <span className="w-28 shrink-0 font-medium">{e.name}</span>
                 <span className="num min-w-0 truncate text-muted" title={e.summary}>{e.summary}</span>
-                <span className="ml-auto"><RecordLink href={e.link} label="contract result" /></span>
+                <span className="ml-auto flex items-center gap-1">
+                  <a href={e.hashscan} target="_blank" rel="noreferrer" className="text-xs text-faint underline hover:text-series-1">HashScan</a>
+                  <RecordLink href={e.link} label="mirror contract result" />
+                </span>
               </li>
             ))}
           </ul>

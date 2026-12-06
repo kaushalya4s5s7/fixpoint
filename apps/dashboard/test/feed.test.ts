@@ -57,5 +57,6 @@ describe("buildFeed events", () => {
       '{"caps":["10","20"]}',
     ]);
     expect(f.events[0]!.link).toBe("https://m/api/v1/contracts/results/0xcc");
+    expect(f.events[0]!.hashscan).toBe("https://hashscan.io/testnet/transaction/7.0");
   });
 });

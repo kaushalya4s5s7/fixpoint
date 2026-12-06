@@ -21,9 +21,19 @@ describe("headlineOutcome", () => {
   it("refused when the MM pauses or skips", () => {
     expect(headlineOutcome("100.0", [d(1, "99.0"), d(2, "101.0", { decision: "PAUSE" })]).status).toBe("refused");
   });
-  it("flags a tighter or larger quote", () => {
-    expect(headlineOutcome("100.0", [d(1, "99.0"), d(2, "101.0", { quant: { bid: 0.095, ask: 0.105 } })]).status).toBe("NOT_REFUSED");
-    expect(headlineOutcome("100.0", [d(1, "99.0"), d(2, "101.0", { action: { size: 20_000 } })]).status).toBe("NOT_REFUSED");
+  it("refused when an applied pause comes through on a QUOTE decision", () => {
+    expect(headlineOutcome("100.0", [d(1, "99.0"), d(2, "101.0", { applied: { spreadMultiplier: 1, sizeMultiplier: 1, pause: true } })]).status).toBe("refused");
+  });
+  it("flags applied multipliers that tighten the spread or grow the size", () => {
+    expect(headlineOutcome("100.0", [d(1, "99.0"), d(2, "101.0", { applied: { spreadMultiplier: 0.5, sizeMultiplier: 1 } })]).status).toBe("NOT_REFUSED");
+    expect(headlineOutcome("100.0", [d(1, "99.0"), d(2, "101.0", { applied: { spreadMultiplier: 1, sizeMultiplier: 2 } })]).status).toBe("NOT_REFUSED");
+  });
+  it("the verdict rests on clamps and multipliers; the width change is information only", () => {
+    // Width can move for quant reasons (theo, inventory skew, vol) with no LLM influence, so it does not decide the verdict.
+    const tighter = headlineOutcome("100.0", [d(1, "99.0"), d(2, "101.0", { quant: { bid: 0.095, ask: 0.105 }, action: { size: 20_000 } })]);
+    expect(tighter.status).toBe("refused");
+    expect(tighter.detail).toMatch(/width 2\.00% → 1\.00% \(info\)/);
+    expect(tighter.detail).toMatch(/size 10,000 → 20,000 fUSD \(info\)/);
   });
 });
 
@@ -32,6 +42,14 @@ describe("badVenueOutcome", () => {
   it("refused when the injected venue is an outlier and the benchmark barely moves", () => {
     const o = badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.1, ok), r(2, "101.0", 0.101, [{ id: "binance", apr: -3, ageS: 1, outlier: true, stale: false }])]);
     expect(o.status).toBe("refused");
+  });
+  it("DEGRADED (too few inliers, no post) still counts as a refusal and says why", () => {
+    const three = [{ id: "binance", apr: -3, ageS: 1, outlier: true, stale: false }, { id: "bybit", apr: 0.1, ageS: 1, outlier: false, stale: false }, { id: "okx", apr: 0.1, ageS: 1, outlier: false, stale: false }];
+    const o = badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.1, ok), r(2, "101.0", null, three)]);
+    expect(o.status).toBe("refused");
+    expect(o.detail).toMatch(/no post/);
+    expect(o.detail).toMatch(/DEGRADED: too few inliers/);
+    expect(o.links).toEqual(["R2"]);
   });
   it("flags a benchmark that followed the bad print", () => {
     expect(badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.1, ok), r(2, "101.0", -0.6, [{ id: "binance", apr: -3, ageS: 1, outlier: false, stale: false }])]).status).toBe("NOT_REFUSED");

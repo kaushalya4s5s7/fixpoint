@@ -1,5 +1,5 @@
 import type { ContractEvent, DecisionMsg, QuoteMsg, RateMsg, TopicEntry } from "@fixpoint/shared";
-import { evmTxLink, topicMsgLink } from "./links";
+import { evmTxLink, hashscanTx, topicMsgLink } from "./links";
 import type { DecisionView, EventView, FeedView, QuoteView, RateView, RefusalView } from "./types";
 
 export interface RawFeed {
@@ -36,7 +36,7 @@ function eventView(ev: ContractEvent, mirror: string): EventView {
     : ev.name === "PausedSet" ? `${a.paused ? "paused" : "unpaused"} (decision #${a.decisionSeq})`
     : ev.name === "LargeApproved" ? `human approved ${(Number(a.maxNotional) / 1e6).toLocaleString("en-US")} fUSD (decision #${a.decisionSeq})`
     : JSON.stringify(a, (_k, v) => (typeof v === "bigint" ? v.toString() : v)); // other events (CapsSet tuple, Deposited, …) can nest bigints
-  return { name: ev.name, ts: ev.timestamp, summary, link: evmTxLink(mirror, ev.txHash) };
+  return { name: ev.name, ts: ev.timestamp, summary, link: evmTxLink(mirror, ev.txHash), hashscan: hashscanTx(ev.timestamp) };
 }
 
 export const rateViews = (raw: RawFeed): RateView[] => raw.rate.filter((e) => e.msg?.kind === "RATE").map((e) => rateView(e, raw));

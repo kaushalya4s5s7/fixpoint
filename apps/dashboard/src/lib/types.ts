@@ -7,7 +7,8 @@ export interface DecisionView {
   clamped: string | null; quant: Record<string, unknown>; action: Record<string, unknown>; failedChecks: string[]; link: string;
 }
 export interface QuoteView { seq: number; ts: string; side: "RECEIVER" | "PAYER"; apr: number; size: number; expiry: number; decisionSeq: number; link: string }
-export interface EventView { name: string; ts: string; summary: string; link: string }
+/** `link` is the mirror REST record (raw proof); `hashscan` is the same transaction on HashScan (readable for judges). */
+export interface EventView { name: string; ts: string; summary: string; link: string; hashscan: string }
 export interface ChainView { fresh: boolean; lastPeriod: number; paused: boolean; liveSwaps: number; mmInventory: number }
 export interface RefusalView { ts: string; source: string; what: string; link: string }
 export interface FeedView {
