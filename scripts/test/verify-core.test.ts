@@ -235,4 +235,24 @@ describe("verifyEvents", () => {
     expect(r.rows[0]!.notes).toEqual(["RATE #3 missing"]);
     expect(r.rows[2]!.notes).toEqual(["DECISION #13 missing"]);
   });
+
+  it("FAIL when the SCHEDULE DECISION names a taker other than the hedger, even if the event matches it", () => {
+    const i = base();
+    const OTHER = "0x" + "cc".repeat(20);
+    i.decisions.set(14n, entry(14, "150.0", decision("hedger", "SCHEDULE", { notional: 60000, taker: OTHER }))[1]);
+    i.events[3] = ev("LargeApproved", "151.0", { ...i.events[3]!.args, taker: OTHER });
+    expect(verifyEvents(i).rows[3]!.notes).toEqual([`SCHEDULE taker ${OTHER} is not the hedger ${HEDGER}`]);
+  });
+  it("a repeated identical approval is already used once a hedger open landed in between", () => {
+    const i = base();
+    // LargeApproved at 151 (seq 14), then a hedger open at 160 (fresh HEDGE #15 on QUOTE #11), then the same approval again.
+    i.decisions.set(15n, entry(15, "155.0", decision("hedger", "HEDGE", { notional: 10000, quoteSeq: 11, nonce: "1" }))[1]);
+    i.events.splice(4, 0,
+      ev("Opened", "160.0", { ...i.events[1]!.args, id: 2n, decisionSeq: 15n }),
+      ev("LargeApproved", "161.0", { ...i.events[3]!.args }));
+    const r = verifyEvents(i);
+    expect(r.rows[4]!.status).toBe("pass");
+    expect(r.rows[5]!.notes).toContain("DECISION #14 already used by an earlier tx");
+    expect(r.warnings).toEqual([]);
+  });
 });

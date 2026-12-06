@@ -1,4 +1,4 @@
-import { loadConfig, readContractEvents, readTopic, type TopicEntry } from "@fixpoint/shared";
+import { fundingSwapInterface, loadConfig, readContractEvents, readTopic, type TopicEntry } from "@fixpoint/shared";
 import { verifyEvents, type VerifyInput, type VerifyResult } from "./verify-core";
 
 /** Everything `pnpm verify` needs. All of it is public: contract address, topic ids, account ids. No keys. */
@@ -13,11 +13,11 @@ export interface VerifyOpts {
   json: boolean;
 }
 /** The agents' EVM addresses, derived from their account ids on the mirror node. */
-export interface Identity { hedger: string; mm: string }
+export interface Identity { hedger: string; mm: string; benchmark: string }
 
 /**
- * Exit codes: 0 PASS · 1 FAIL · 2 usage (bad/missing flag, or an --hedger/--mm override that does not match the
- * account) · 3 mirror read failed · 4 verify error (a bug in the verifier, not a verdict).
+ * Exit codes: 0 PASS · 1 FAIL · 2 usage (bad/missing/repeated flag, an account id that is not the contract's mm()/benchmark(),
+ * or an --hedger/--mm override that does not match the account) · 3 mirror read failed · 4 verify error (a bug in the verifier, not a verdict).
  */
 export const EXIT = { pass: 0, fail: 1, usage: 2, mirror: 3, verifyError: 4 } as const;
 
@@ -37,13 +37,14 @@ export function parseVerifyArgs(argv: readonly string[], env: Record<string, str
   const flag = (k: string) => {
     const i = argv.indexOf(`--${k}`);
     if (i < 0) return undefined;
+    if (argv.indexOf(`--${k}`, i + 1) >= 0) { problems.push(`--${k} given twice`); return ""; }
     const v = argv[i + 1];
     if (v === undefined || v.startsWith("--")) { problems.push(`--${k} needs a value`); return ""; }
     return v;
   };
   const pick = (keys: string[], envKey: string) => { for (const k of keys) { const v = flag(k); if (v !== undefined) return v || undefined; } return env[envKey]?.trim() || undefined; };
   const need = (name: string, v: string | undefined, re: RegExp) => {
-    if (!v) { if (!problems.includes(`--${name} needs a value`)) problems.push(`missing --${name}`); }
+    if (!v) { if (!problems.some((p) => p.startsWith(`--${name} `))) problems.push(`missing --${name}`); }
     else if (!re.test(v)) problems.push(`--${name} ${v} is malformed`);
     return v ?? "";
   };
@@ -70,8 +71,8 @@ export function parseVerifyArgs(argv: readonly string[], env: Record<string, str
 
 /** A mirror read failed (network, 4xx/5xx, unexpected body): exit 3. */
 export class MirrorError extends Error {}
-/** An --hedger/--mm override disagrees with the account's EVM address: exit 2. */
-export class OverrideMismatch extends Error {}
+/** An account id does not match the contract's stored role, or an --hedger/--mm override disagrees with the account: exit 2. */
+export class IdentityMismatch extends Error {}
 
 async function mirrorRead<T>(what: string, p: () => Promise<T>): Promise<T> {
   try { return await p(); } catch (e) { throw e instanceof MirrorError ? e : new MirrorError(`${what}: ${String(e)}`); }
@@ -87,16 +88,37 @@ async function evmOf(mirror: string, id: string, fetchFn: typeof fetch): Promise
   });
 }
 
+/** A no-key view call through the mirror node (`POST /api/v1/contracts/call`), for an address-returning getter. */
+async function contractAddress(mirror: string, contract: string, fn: "mm" | "benchmark", fetchFn: typeof fetch): Promise<string> {
+  return mirrorRead(`contract ${fn}()`, async () => {
+    const res = await fetchFn(`${mirror}/api/v1/contracts/call`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ data: fundingSwapInterface.encodeFunctionData(fn, []), to: contract, block: "latest" }),
+    });
+    if (!res.ok) throw new Error(`mirror ${res.status}`);
+    const out = ((await res.json()) as { result?: unknown }).result;
+    if (typeof out !== "string") throw new Error(`no result for ${fn}()`);
+    return String(fundingSwapInterface.decodeFunctionResult(fn, out)[0]).toLowerCase();
+  });
+}
+
 /**
- * The hedger's and MM's EVM addresses come from the mirror node, never from a free-form flag: FundingSwap.open accepts
- * any msg.sender citing any decisionSeq, so the taker filter must be bound to the hedger account (review I1), and
- * PausedSet.by / Opened.mm / QUOTE.mm to the MM account (I2).
+ * The agents' EVM addresses come from the mirror node, never from a free-form flag: FundingSwap.open accepts any
+ * msg.sender citing any decisionSeq, so the taker filter must be bound to the hedger account (review I1), and
+ * PausedSet.by / Opened.mm / QUOTE.mm to the MM account (I2). The MM and benchmark ids are then bound to the contract:
+ * their EVM addresses must equal what FundingSwap stores in mm() and benchmark(), so a judge cannot be handed the wrong
+ * ids. The hedger has no on-chain role, so its id cannot be checked this way (verifyEvents warns instead).
  */
 export async function resolveIdentity(o: VerifyOpts, fetchFn: typeof fetch = fetch): Promise<Identity> {
-  const [hedger, mm] = await Promise.all([evmOf(o.mirror, o.payers.hedger, fetchFn), evmOf(o.mirror, o.payers.mm, fetchFn)]);
-  if (o.hedger && o.hedger.toLowerCase() !== hedger) throw new OverrideMismatch(`--hedger ${o.hedger} is not the EVM address of ${o.payers.hedger} (${hedger})`);
-  if (o.mm && o.mm.toLowerCase() !== mm) throw new OverrideMismatch(`--mm ${o.mm} is not the EVM address of ${o.payers.mm} (${mm})`);
-  return { hedger, mm };
+  const [hedger, mm, benchmark, onMm, onBench] = await Promise.all([
+    evmOf(o.mirror, o.payers.hedger, fetchFn), evmOf(o.mirror, o.payers.mm, fetchFn), evmOf(o.mirror, o.payers.benchmark, fetchFn),
+    contractAddress(o.mirror, o.contract, "mm", fetchFn), contractAddress(o.mirror, o.contract, "benchmark", fetchFn),
+  ]);
+  if (mm !== onMm) throw new IdentityMismatch(`--mm-id ${o.payers.mm} is ${mm}, but the contract's mm() is ${onMm}`);
+  if (benchmark !== onBench) throw new IdentityMismatch(`--benchmark-id ${o.payers.benchmark} is ${benchmark}, but the contract's benchmark() is ${onBench}`);
+  if (o.hedger && o.hedger.toLowerCase() !== hedger) throw new IdentityMismatch(`--hedger ${o.hedger} is not the EVM address of ${o.payers.hedger} (${hedger})`);
+  if (o.mm && o.mm.toLowerCase() !== mm) throw new IdentityMismatch(`--mm ${o.mm} is not the EVM address of ${o.payers.mm} (${mm})`);
+  return { hedger, mm, benchmark };
 }
 
 export type Fetched = Pick<VerifyInput, "events" | "rates" | "decisions" | "quotes">;
@@ -135,7 +157,7 @@ export function formatReport(o: VerifyOpts, ids: Identity, r: VerifyResult): str
     `contract ${o.contract}`,
     `topics   RATE ${o.topics.rate} · QUOTES ${o.topics.quotes} · DECISIONS ${o.topics.decisions}`,
     `payers   benchmark ${o.payers.benchmark} · market-maker ${o.payers.mm} · hedger ${o.payers.hedger}`,
-    `evm      market-maker ${ids.mm} · hedger (the only taker checked) ${ids.hedger}`,
+    `evm      benchmark ${ids.benchmark} · market-maker ${ids.mm} (both = contract roles) · hedger (the only taker checked) ${ids.hedger}`,
     "",
   ];
   for (const row of r.rows) {
@@ -155,6 +177,7 @@ export function formatReport(o: VerifyOpts, ids: Identity, r: VerifyResult): str
   const counted = Object.entries(r.unlinked).map(([k, v]) => `${k} ${v}`).join(", ");
   out.push("");
   if (counted) out.push(`not decision-linked (counted, not checked): ${counted}`);
+  for (const w of r.warnings) out.push(`WARNING: ${w}`);
   out.push(`${r.ok ? "PASS" : "FAIL"}: ${pass}/${n} agent transactions are preceded by a matching HCS message from the right account` +
     `${extras.length ? ` (${extras.join("; ")})` : ""}${pass === 0 && fail === 0 ? " — nothing to verify" : ""}`);
   return out.join("\n");

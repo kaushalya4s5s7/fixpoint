@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { fundingSwapInterface } from "@fixpoint/shared";
-import { fetchInputs, formatReport, MirrorError, OverrideMismatch, parseVerifyArgs, resolveIdentity, runVerify, type VerifyOpts } from "../src/verify-cli";
+import { fetchInputs, formatReport, MirrorError, IdentityMismatch, parseVerifyArgs, resolveIdentity, runVerify, type VerifyOpts } from "../src/verify-cli";
 
 const HEDGER_EVM = "0x" + "bb".repeat(20);
 const MM_EVM = "0x" + "aa".repeat(20);
+const BENCH_EVM = "0x" + "dd".repeat(20);
 const ENV = {
   FUNDING_SWAP_ADDRESS: "0x" + "12".repeat(20), TOPIC_RATE: "0.0.1", TOPIC_QUOTES: "0.0.2", TOPIC_DECISIONS: "0.0.3",
   BENCHMARK_ID: "0.0.11", MM_ID: "0.0.12", HEDGER_ID: "0.0.13",
@@ -41,6 +42,11 @@ describe("parseVerifyArgs", () => {
     expect(opts).toBeNull();
     expect([...problems].sort()).toEqual(["--hedger-id needs a value", "--rate needs a value"]);
   });
+  it("rejects a repeated flag", () => {
+    const { opts, problems } = parseVerifyArgs(["--hedger-id", "0.0.1", "--hedger-id", "0.0.2"], ENV);
+    expect(opts).toBeNull();
+    expect(problems).toEqual(["--hedger-id given twice"]);
+  });
 });
 
 // A fake mirror node serving the same JSON shapes as the real one, two pages for the RATE topic.
@@ -52,10 +58,11 @@ const log = (name: string, args: unknown[], ts: string) => {
   const l = fundingSwapInterface.encodeEventLog(name, args);
   return { timestamp: ts, topics: l.topics, data: l.data, transaction_hash: "0x" + "ab".repeat(32) };
 };
-function fakeMirror(ratePayer: string, o: { extraLogs?: object[]; status?: Record<string, number>; calls?: string[] } = {}): typeof fetch {
+function fakeMirror(ratePayer: string, o: { extraLogs?: object[]; status?: Record<string, number>; calls?: string[]; onChain?: { mm?: string; benchmark?: string } } = {}): typeof fetch {
   const pages: Record<string, object> = {
     "/api/v1/accounts/0.0.13": { account: "0.0.13", evm_address: HEDGER_EVM },
     "/api/v1/accounts/0.0.12": { account: "0.0.12", evm_address: MM_EVM },
+    "/api/v1/accounts/0.0.11": { account: "0.0.11", evm_address: BENCH_EVM },
     [`/api/v1/contracts/${ENV.FUNDING_SWAP_ADDRESS}/results/logs?order=asc&limit=100`]:
       { logs: [log("RatePosted", [6n, 110_000_000_000_000_000n, 2n, false], "200.5"), ...(o.extraLogs ?? [])], links: { next: null } },
     "/api/v1/topics/0.0.1/messages?order=asc&limit=100":
@@ -65,11 +72,20 @@ function fakeMirror(ratePayer: string, o: { extraLogs?: object[]; status?: Recor
     "/api/v1/topics/0.0.2/messages?order=asc&limit=100": { messages: [], links: { next: null } },
     "/api/v1/topics/0.0.3/messages?order=asc&limit=100": { messages: [], links: { next: null } },
   };
-  return (async (url: string | URL) => {
+  const roles = { mm: o.onChain?.mm ?? MM_EVM, benchmark: o.onChain?.benchmark ?? BENCH_EVM };
+  return (async (url: string | URL, init?: RequestInit) => {
     const path = String(url).slice(MIRROR.length);
     o.calls?.push(path);
     const forced = Object.entries(o.status ?? {}).find(([k]) => path.startsWith(k));
     if (forced) return new Response("err", { status: forced[1] });
+    if (path === "/api/v1/contracts/call") {
+      const { data, to } = JSON.parse(String(init?.body)) as { data: string; to: string };
+      expect(init?.method).toBe("POST");
+      expect(to).toBe(ENV.FUNDING_SWAP_ADDRESS);
+      const fn = data === "0xe90eaa51" ? "mm" : data === "0x8903c5a2" ? "benchmark" : null;
+      if (!fn) return new Response("bad selector", { status: 400 });
+      return new Response(JSON.stringify({ result: fundingSwapInterface.encodeFunctionResult(fn, [roles[fn]]) }));
+    }
     const body = pages[path];
     return body ? new Response(JSON.stringify(body)) : new Response("not found", { status: 404 });
   }) as typeof fetch;
@@ -79,7 +95,7 @@ describe("runVerify + formatReport", () => {
   const opts = (extra: string[] = []): VerifyOpts => parseVerifyArgs(["--mirror", MIRROR, ...extra], ENV).opts!;
   it("PASS end to end through the mirror shapes, following paging; EVM addresses come from the account ids", async () => {
     const { ids, result } = await runVerify(opts(), fakeMirror("0.0.11"));
-    expect(ids).toEqual({ hedger: HEDGER_EVM, mm: MM_EVM });
+    expect(ids).toEqual({ hedger: HEDGER_EVM, mm: MM_EVM, benchmark: BENCH_EVM });
     expect(result.ok).toBe(true);
     expect(result.rows).toHaveLength(1);
     const text = formatReport(opts(), ids, result);
@@ -96,12 +112,19 @@ describe("runVerify + formatReport", () => {
     const { ids, result } = await runVerify(opts(), fakeMirror("0.0.11", { extraLogs: [opened] }));
     expect(result.skipped).toBe(1);
     expect(result.rows.map((r) => r.event)).toEqual(["RatePosted"]);
-    expect(formatReport(opts(), ids, result)).toMatch(/PASS: 1\/1 .*1 open\(s\) by other takers: not ours/);
+    const text = formatReport(opts(), ids, result);
+    expect(text).toMatch(/PASS: 1\/1 .*1 open\(s\) by other takers: not ours/);
+    expect(text).toMatch(/WARNING: 1 open\(s\) skipped as not ours and no hedger open was checked/);
   });
   it("an --hedger or --mm override that is not the account's address is refused (I1)", async () => {
-    await expect(resolveIdentity(opts(["--hedger", OTHER]), fakeMirror("0.0.11"))).rejects.toBeInstanceOf(OverrideMismatch);
-    await expect(resolveIdentity(opts(["--mm", OTHER]), fakeMirror("0.0.11"))).rejects.toBeInstanceOf(OverrideMismatch);
-    await expect(resolveIdentity(opts(["--hedger", HEDGER_EVM.toUpperCase().replace("0X", "0x")]), fakeMirror("0.0.11"))).resolves.toEqual({ hedger: HEDGER_EVM, mm: MM_EVM });
+    await expect(resolveIdentity(opts(["--hedger", OTHER]), fakeMirror("0.0.11"))).rejects.toBeInstanceOf(IdentityMismatch);
+    await expect(resolveIdentity(opts(["--mm", OTHER]), fakeMirror("0.0.11"))).rejects.toBeInstanceOf(IdentityMismatch);
+    await expect(resolveIdentity(opts(["--hedger", HEDGER_EVM.toUpperCase().replace("0X", "0x")]), fakeMirror("0.0.11"))).resolves.toEqual({ hedger: HEDGER_EVM, mm: MM_EVM, benchmark: BENCH_EVM });
+  });
+  it("the MM and benchmark ids must be the contract's mm() and benchmark() (exit 2)", async () => {
+    await expect(resolveIdentity(opts(), fakeMirror("0.0.11", { onChain: { mm: OTHER } }))).rejects.toThrow(/--mm-id 0\.0\.12 is 0xaa.*contract's mm\(\) is 0xcc/);
+    await expect(resolveIdentity(opts(), fakeMirror("0.0.11", { onChain: { benchmark: OTHER } }))).rejects.toBeInstanceOf(IdentityMismatch);
+    await expect(resolveIdentity(opts(), fakeMirror("0.0.11", { status: { "/api/v1/contracts/call": 400 } }))).rejects.toBeInstanceOf(MirrorError);
   });
   it("mirror 404/500 reject with MirrorError (exit 3), for accounts, logs and topics (M6)", async () => {
     await expect(runVerify(opts(), fakeMirror("0.0.11", { status: { "/api/v1/accounts/0.0.13": 404 } }))).rejects.toBeInstanceOf(MirrorError);
@@ -115,8 +138,8 @@ describe("runVerify + formatReport", () => {
     expect(calls.slice(1).every((c) => c.startsWith("/api/v1/topics/"))).toBe(true);
   });
   it("prints the nothing-to-verify FAIL, owner pauses and unlinked counts", () => {
-    const text = formatReport(opts(), { hedger: HEDGER_EVM, mm: MM_EVM }, {
-      ok: false, skipped: 0, unlinked: { Settled: 3 },
+    const text = formatReport(opts(), { hedger: HEDGER_EVM, mm: MM_EVM, benchmark: BENCH_EVM }, {
+      ok: false, skipped: 0, unlinked: { Settled: 3 }, warnings: [],
       rows: [{ event: "PausedSet", ts: "1.0", txHash: "0x", hcs: "unverified (owner)", status: "unverified", ok: false, leadNs: null, notes: ["owner pause"] }],
     });
     expect(text).toMatch(/---- {2}PausedSet/);

@@ -32,6 +32,8 @@ export interface VerifyResult {
   skipped: number;
   /** Events that carry no decision link (Deposited, Settled, Matured, Liquidated, NonceCancelled, CapsSet, …), counted. */
   unlinked: Record<string, number>;
+  /** Not verdicts: things a judge should look at (e.g. the hedger id may be wrong). */
+  warnings: string[];
 }
 
 const CHECKED = new Set(["RatePosted", "Opened", "PausedSet", "LargeApproved"]);
@@ -43,9 +45,11 @@ export function verifyEvents(inp: VerifyInput): VerifyResult {
   const rows: Row[] = [];
   const unlinked: Record<string, number> = {};
   // Each DECISION justifies one transaction. Exception (M5): the same approveLarge can land twice for one SCHEDULE
-  // DECISION (the scheduled tx and the approve-direct fallback); identical taker and maxNotional are allowed.
+  // DECISION (the scheduled tx and the approve-direct fallback); identical taker and maxNotional are allowed, but only
+  // if no checked Opened landed in between (else the second approval would re-arm an allowance the open consumed).
   const used = new Map<bigint, string>();
   let skipped = 0;
+  let checkedOpens = 0;
 
   const payerOf = (agent: "benchmark" | "market-maker" | "hedger") =>
     agent === "benchmark" ? inp.payers.benchmark : agent === "market-maker" ? inp.payers.mm : inp.payers.hedger;
@@ -54,6 +58,7 @@ export function verifyEvents(inp: VerifyInput): VerifyResult {
     if (!CHECKED.has(ev.name)) { unlinked[ev.name] = (unlinked[ev.name] ?? 0) + 1; continue; }
     const a = ev.args;
     if (ev.name === "Opened" && !same(a.taker, inp.hedger)) { skipped++; continue; }
+    if (ev.name === "Opened") checkedOpens++;
     const push = (hcs: string, status: RowStatus, leadNs: bigint | null, notes: string[]) =>
       rows.push({ event: ev.name, ts: ev.timestamp, txHash: ev.txHash, hcs, status, ok: status === "pass", leadNs, notes });
 
@@ -98,7 +103,7 @@ export function verifyEvents(inp: VerifyInput): VerifyResult {
       hcs = `DECISION #${seq}`;
       const want: ["market-maker" | "hedger", string] =
         ev.name === "Opened" ? ["hedger", "HEDGE"] : ev.name === "LargeApproved" ? ["hedger", "SCHEDULE"] : ["market-maker", a.paused ? "PAUSE" : "UNPAUSE"];
-      const useKey = ev.name === "LargeApproved" ? `LargeApproved ${String(a.taker).toLowerCase()} ${big(a.maxNotional)}` : ev.name;
+      const useKey = ev.name === "LargeApproved" ? `LargeApproved ${String(a.taker).toLowerCase()} ${big(a.maxNotional)} after ${checkedOpens} opens` : ev.name;
       if (seq === 0n) notes.push("decisionSeq 0");
       else if (used.has(seq) && !(ev.name === "LargeApproved" && used.get(seq) === useKey)) notes.push(`${hcs} already used by an earlier tx`);
       if (seq !== 0n && !used.has(seq)) used.set(seq, useKey);
@@ -115,6 +120,8 @@ export function verifyEvents(inp: VerifyInput): VerifyResult {
         if (ev.name === "LargeApproved" || typeof d.action.taker === "string") {
           if (typeof d.action.taker !== "string") notes.push("DECISION lacks action.taker");
           else if (!same(a.taker, d.action.taker)) notes.push("taker differs from DECISION");
+          if (ev.name === "LargeApproved" && typeof d.action.taker === "string" && !same(d.action.taker, inp.hedger))
+            notes.push(`SCHEDULE taker ${d.action.taker} is not the hedger ${inp.hedger}`);
         }
         if (ev.name === "Opened") {
           if (!same(a.mm, inp.mm)) notes.push(`opened against mm ${String(a.mm)}, not the MM ${inp.mm}`);
@@ -151,5 +158,10 @@ export function verifyEvents(inp: VerifyInput): VerifyResult {
     push(hcs, notes.length === 0 ? "pass" : "fail", lead, notes);
   }
   const ok = rows.some((r) => r.status === "pass") && rows.every((r) => r.status !== "fail");
-  return { ok, rows, skipped, unlinked };
+  // The hedger has no on-chain role, so --hedger-id cannot be checked against the contract. If every open was skipped
+  // as "not ours", a wrong hedger id would look exactly like this: say so.
+  const warnings = skipped > 0 && checkedOpens === 0
+    ? [`${skipped} open(s) skipped as not ours and no hedger open was checked: is the hedger account (${inp.payers.hedger} → ${inp.hedger}) right?`]
+    : [];
+  return { ok, rows, skipped, unlinked, warnings };
 }
