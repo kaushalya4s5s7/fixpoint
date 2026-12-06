@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { ethers } from "ethers";
 import { evmWallet, fundingSwap, fusdToUnits, getMessage, loadConfig, loadEnvFiles, revertName } from "@fixpoint/shared";
-import { confirmGate, describeCall, isYes, verifyLargeApproval } from "./approval";
+import { confirmGate, describeCall, hedgerIdentityFromEnv, isYes, verifyLargeApproval } from "./approval";
 
 /**
  * C5 fallback (D13): the human calls approveLarge directly, after the same DECISION check as the scheduled path.
@@ -9,6 +9,8 @@ import { confirmGate, describeCall, isYes, verifyLargeApproval } from "./approva
  */
 loadEnvFiles();
 const cfg = loadConfig("approver");
+let hedger: { hedgerId: string; hedgerEvm: string };
+try { hedger = hedgerIdentityFromEnv(process.env); } catch (e) { console.error(`REFUSED: ${(e as Error).message}`); process.exit(2); }
 const all = process.argv.slice(2);
 const yes = all.includes("--yes");
 const [taker, fusd, seq] = all.filter((a) => a !== "--yes");
@@ -20,7 +22,7 @@ if (!/^\d+$/.test(seq) || BigInt(seq) === 0n) { console.error("decisionSeq must 
 const call = { taker, maxNotional: fusdToUnits(amount), decisionSeq: BigInt(seq) };
 try {
   const decision = await getMessage(cfg.MIRROR_URL, cfg.TOPIC_DECISIONS, call.decisionSeq);
-  const check = verifyLargeApproval({ call, swapAddress: cfg.FUNDING_SWAP_ADDRESS, decision, nowS: Math.floor(Date.now() / 1000) });
+  const check = verifyLargeApproval({ call, ...hedger, swapAddress: cfg.FUNDING_SWAP_ADDRESS, decision, nowS: Math.floor(Date.now() / 1000) });
   console.log(`call: ${describeCall(call)} on ${cfg.FUNDING_SWAP_ADDRESS}`);
   if (!check.ok) { console.error(`REFUSED, not sending:\n${check.problems.map((p) => `  - ${p}`).join("\n")}`); process.exit(1); }
   const ask = async () => {

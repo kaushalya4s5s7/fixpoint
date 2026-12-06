@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline/promises";
 import { ScheduleId, ScheduleInfoQuery, ScheduleSignTransaction } from "@hashgraph/sdk";
 import { getMessage, hederaClient, loadConfig, loadEnvFiles } from "@fixpoint/shared";
-import { confirmGate, describeCall, isYes, verifyLargeApproval, type ScheduledBody, type ScheduleState } from "./approval";
+import { confirmGate, describeCall, hedgerIdentityFromEnv, isYes, verifyLargeApproval, type ScheduledBody, type ScheduleState } from "./approval";
 
 /**
  * The human approver co-signs a hedger schedule (D13, crux C5). Never blind: the scheduled call is decoded and checked
@@ -10,6 +10,8 @@ import { confirmGate, describeCall, isYes, verifyLargeApproval, type ScheduledBo
  */
 loadEnvFiles();
 const cfg = loadConfig("approver");
+let hedger: { hedgerId: string; hedgerEvm: string };
+try { hedger = hedgerIdentityFromEnv(process.env); } catch (e) { console.error(`REFUSED: ${(e as Error).message}`); process.exit(2); }
 const args = process.argv.slice(2);
 const yes = args.includes("--yes");
 const id = args.find((a) => a !== "--yes");
@@ -21,10 +23,11 @@ try {
   const state: ScheduleState = { executed: info.executed !== null, deleted: info.deleted !== null, expiresAtS: info.expirationTime ? info.expirationTime.seconds.toNumber() : null };
   const body = info.schedulableTransactionBody as ScheduledBody | null;
   // First pass decodes the call (to learn decisionSeq); second pass checks it against DECISION #seq from the mirror.
-  const first = verifyLargeApproval({ body, state, swapAddress: cfg.FUNDING_SWAP_ADDRESS, decision: null, nowS });
+  const creatorId = info.creatorAccountId?.toString() ?? null;
+  const first = verifyLargeApproval({ body, state, creatorId, ...hedger, swapAddress: cfg.FUNDING_SWAP_ADDRESS, decision: null, nowS });
   const decision = first.call && first.call.decisionSeq > 0n ? await getMessage(cfg.MIRROR_URL, cfg.TOPIC_DECISIONS, first.call.decisionSeq) : null;
-  const check = verifyLargeApproval({ body, state, swapAddress: cfg.FUNDING_SWAP_ADDRESS, decision, nowS });
-  console.log(`schedule ${id}: memo="${info.scheduleMemo}" payer=${info.payerAccountId} expires=${info.expirationTime?.toDate().toISOString()}`);
+  const check = verifyLargeApproval({ body, state, creatorId, ...hedger, swapAddress: cfg.FUNDING_SWAP_ADDRESS, decision, nowS });
+  console.log(`schedule ${id}: memo="${info.scheduleMemo}" creator=${creatorId} payer=${info.payerAccountId} expires=${info.expirationTime?.toDate().toISOString()}`);
   console.log(`  call: ${check.call ? describeCall(check.call) : "(not decodable)"}`);
   if (!check.ok) {
     console.error(`REFUSED, not signing:\n${check.problems.map((p) => `  - ${p}`).join("\n")}`);
