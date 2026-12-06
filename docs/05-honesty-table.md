@@ -15,6 +15,7 @@ This table also goes into the README. Keep it accurate as the build changes.
 | Attack buttons "bad venue" and "kill oracle" | **Simulated input** | Sent as NEWS-topic INJECT/CONTROL messages that the benchmark honours only in DEMO_MODE (D15); the on-chain refusals they trigger are real |
 | Hosted dashboard keys | **Hedger key on Vercel** | The dashboard holds the hedger key to run attack 4 (over-allowance pull, refused by the network). Testnet-only funds. NEWS is posted by a dedicated poster account (D24); the owner/operator key is never on Vercel |
 | `cancelNonce` | **Not decision-linked** | A manual/maintenance call by the MM or owner; it carries no `decisionSeq` and `verify` does not check it (D13) |
+| Hedger margin funding | **Not decision-linked** | The treasury pull (HIP-336 allowance), fUSD approve and `deposit` carry no `decisionSeq` (the frozen interface has none). They run only inside the `open` path, after a HEDGE DECISION is on HCS, so they are linked to it by order only; `verify` does not check them (D13) |
 | Live-demo rate history | **Seeded** | 180 days of 8h benchmark history are prepended to the 300 s live series (D22) |
 | Swap theo | Model | OU forecast; Hedera has no market quote to compare against |
 | Demand | **None yet** | No one on Hedera holds funding exposure today. This is infrastructure |
