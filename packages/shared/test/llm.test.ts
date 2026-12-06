@@ -99,6 +99,47 @@ describe("askStructured (Gemini)", () => {
     expect(await askStructured({ ...base, timeoutMs: 20, fetchImpl })).toEqual({ ok: false, error: "timeout" });
   });
 
+  it("a null JSON body → ok:false unparsable response", async () => {
+    const { fetchImpl } = fakeFetch(() => new Response("null", { status: 200 }));
+    expect(await askStructured({ ...base, fetchImpl })).toEqual({ ok: false, error: "unparsable response" });
+  });
+
+  it("a candidate with no content → ok:false empty content", async () => {
+    const { fetchImpl } = fakeFetch(() => json({ candidates: [{ finishReason: "STOP" }] }));
+    expect(await askStructured({ ...base, fetchImpl })).toEqual({ ok: false, error: "empty content" });
+  });
+
+  it("non-code finishReason / blockReason values never reach the error string", async () => {
+    const a = fakeFetch(() => json(body("{}", `leak ${KEY} body text`)));
+    expect(await askStructured({ ...base, fetchImpl: a.fetchImpl })).toEqual({ ok: false, error: "finishReason other" });
+    const b = fakeFetch(() => json({ promptFeedback: { blockReason: "some body text" } }));
+    expect(await askStructured({ ...base, fetchImpl: b.fetchImpl })).toEqual({ ok: false, error: "blocked other" });
+  });
+
+  it("a key with invalid header chars → ok:false, the error is redacted", async () => {
+    const badKey = "bad\nkey-SECRET-999";
+    // Validate headers the way real fetch does; Node's TypeError echoes the header value.
+    const { fetchImpl } = fakeFetch(({ init }) => { new Headers(init.headers); return json(body(JSON.stringify(good))); });
+    const r = await askStructured({ ...base, apiKey: badKey, fetchImpl });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toContain("[redacted]");
+      expect(r.error).not.toContain(badKey);
+      expect(r.error).not.toContain("SECRET-999");
+    }
+  });
+
+  it("a thrown prototype-less value (String() throws) → ok:false", async () => {
+    const { fetchImpl } = fakeFetch(() => { throw Object.create(null); });
+    expect(await askStructured({ ...base, fetchImpl })).toEqual({ ok: false, error: "unknown error" });
+  });
+
+  it("long error strings are capped at 200 chars", async () => {
+    const { fetchImpl } = fakeFetch(() => { throw new Error("x".repeat(1000)); });
+    const r = await askStructured({ ...base, fetchImpl });
+    expect(!r.ok && r.error.length).toBe(200);
+  });
+
   it("no API key → ok:false without calling fetch", async () => {
     const { fetchImpl, calls } = fakeFetch(() => json(body(JSON.stringify(good))));
     const prev = process.env.GEMINI_API_KEY;
