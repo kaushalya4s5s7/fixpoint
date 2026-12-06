@@ -31,11 +31,11 @@ function decisionView(e: TopicEntry, raw: RawFeed): DecisionView {
 function eventView(ev: ContractEvent, mirror: string): EventView {
   const a = plain(ev.args);
   const summary =
-    ev.name === "Opened" ? `#${a.id} ${a.takerSide === 0 ? "RECEIVER" : "PAYER"} ${(Number(a.notional) / 1e6).toLocaleString()} fUSD @ ${(Number(a.fixedAprWad) / 1e18 * 100).toFixed(2)}% (decision #${a.decisionSeq})`
+    ev.name === "Opened" ? `#${a.id} ${a.takerSide === 0 ? "RECEIVER" : "PAYER"} ${(Number(a.notional) / 1e6).toLocaleString("en-US")} fUSD @ ${(Number(a.fixedAprWad) / 1e18 * 100).toFixed(2)}% (decision #${a.decisionSeq})`
     : ev.name === "RatePosted" ? `period ${a.period} ${(Number(a.aprWad) / 1e18 * 100).toFixed(2)}% (RATE #${a.hcsSeq}${a.jumpConfirmed ? ", jump" : ""})`
     : ev.name === "PausedSet" ? `${a.paused ? "paused" : "unpaused"} (decision #${a.decisionSeq})`
-    : ev.name === "LargeApproved" ? `human approved ${(Number(a.maxNotional) / 1e6).toLocaleString()} fUSD (decision #${a.decisionSeq})`
-    : JSON.stringify(a);
+    : ev.name === "LargeApproved" ? `human approved ${(Number(a.maxNotional) / 1e6).toLocaleString("en-US")} fUSD (decision #${a.decisionSeq})`
+    : JSON.stringify(a, (_k, v) => (typeof v === "bigint" ? v.toString() : v)); // other events (CapsSet tuple, Deposited, …) can nest bigints
   return { name: ev.name, ts: ev.timestamp, summary, link: evmTxLink(mirror, ev.txHash) };
 }
 

@@ -41,3 +41,21 @@ describe("buildFeed", () => {
     expect(() => JSON.stringify(buildFeed(raw as any, false))).not.toThrow();
   });
 });
+
+describe("buildFeed events", () => {
+  it("summarises events with nested bigints (CapsSet tuple, Deposited) without throwing", () => {
+    const events = [
+      { name: "CapsSet", args: { caps: [10n, 20n] }, timestamp: "5.0", txHash: "0xaa" },
+      { name: "Deposited", args: { account: "0x01", amount: 5_000_000n }, timestamp: "6.0", txHash: "0xbb" },
+      { name: "Opened", args: { id: 7n, takerSide: 0n, notional: 10_000_000_000n, fixedAprWad: 120_000_000_000_000_000n, decisionSeq: 9n }, timestamp: "7.0", txHash: "0xcc" },
+    ];
+    const f = buildFeed({ ...raw, events } as any, false);
+    expect(() => JSON.stringify(f)).not.toThrow();
+    expect(f.events.map((e) => e.summary)).toEqual([
+      "#7 RECEIVER 10,000 fUSD @ 12.00% (decision #9)",
+      '{"account":"0x01","amount":5000000}',
+      '{"caps":["10","20"]}',
+    ]);
+    expect(f.events[0]!.link).toBe("https://m/api/v1/contracts/results/0xcc");
+  });
+});
