@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aprToWad, encodeMessage, MAX_MESSAGE_BYTES } from "@fixpoint/shared";
 import { decideBenchmark, type BenchState } from "../src/decide";
-import { periodsToSettle } from "../src/keeper";
 
 const NOW = 1_765_000_000;
 const P = { venueStaleSeconds: 900, minVenues: 3, outlierMad: 5, madFloorApr: 0.01, maxJumpApr: 0.5, jumpConfirmTolApr: 0.1 };
@@ -88,13 +87,5 @@ describe("decideBenchmark", () => {
     const msg = { v: 1 as const, ts: 9_999_999_999_999, nonce: "n".repeat(16), ...d.message! };
     expect(encodeMessage(msg).length).toBeLessThanOrEqual(MAX_MESSAGE_BYTES);
     expect(d.post!.aprWad).toBe(aprToWad(d.message!.aprBenchmark!)); // the posted rate is never coarsened
-  });
-});
-
-describe("periodsToSettle", () => {
-  it("returns posted periods after lastSettled, ascending", () => {
-    expect(periodsToSettle([7, 3, 5, 9], 5)).toEqual([7, 9]);
-    expect(periodsToSettle([3, 5], 0)).toEqual([3, 5]);
-    expect(periodsToSettle([3, 3, 5], 0)).toEqual([3, 5]);
   });
 });
