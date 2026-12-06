@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-export function Panel({ title, aside, children, className = "" }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel({ title, aside, children, className = "", id }: { title: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={`flex min-w-0 flex-col gap-3 rounded-md border border-rule bg-panel p-4 ${className}`} aria-label={title}>
+    <section id={id} className={`flex min-w-0 scroll-mt-4 flex-col gap-3 rounded-md border border-rule bg-panel p-4 ${className}`} aria-label={title}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-base font-semibold">{title}</h2>
         {aside && <div className="text-xs text-muted">{aside}</div>}

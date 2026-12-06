@@ -30,7 +30,7 @@ export function AttackPanel({ chainFresh }: { chainFresh: boolean | null }) {
   }
 
   return (
-    <section aria-label="Attacks" className="flex flex-col gap-3">
+    <section id="attacks" aria-label="Attacks" className="scroll-mt-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">Try to break it</h2>
         <p className="text-xs text-muted">Each attack runs against the live agents and shows the refusal with its public record.</p>

@@ -19,6 +19,7 @@
   --color-calm: #8fb8d8;
   --font-sans: var(--font-plex-sans);
   --font-mono: var(--font-plex-mono);
+  --font-display: var(--font-plex-cond);
 }
 
 html { color-scheme: dark; }
@@ -26,3 +27,10 @@ body { background: var(--color-ink); color: var(--color-text); font-family: var(
 .num { font-family: var(--font-plex-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid var(--color-series-1); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Landing hero: the page's one motion. The floating line draws in once when the first real data arrives.
+   The resting state is fully drawn, so with reduced motion (animation: none above) the line simply appears. */
+.hero-draw { stroke-dasharray: 1; stroke-dashoffset: 0; animation: hero-draw 1.6s cubic-bezier(0.3, 0, 0.2, 1) both; }
+.hero-dot { animation: hero-dot 0.3s ease-out 1.5s both; }
+@keyframes hero-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes hero-dot { from { opacity: 0; } to { opacity: 1; } }

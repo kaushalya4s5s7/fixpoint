@@ -4,7 +4,7 @@ import { Empty, Panel, RecordLink } from "./Panel";
 
 export function RefusalsPanel({ refusals }: { refusals: RefusalView[] }) {
   return (
-    <Panel title="Refusals" aside="Newest first. Each one is a public record.">
+    <Panel id="refusals" title="Refusals" aside="Newest first. Each one is a public record.">
       {refusals.length === 0 ? <Empty>Nothing refused yet.</Empty> : (
         <ul className="max-h-80 space-y-1 overflow-y-auto pr-1 text-sm">
           {refusals.map((r, i) => (

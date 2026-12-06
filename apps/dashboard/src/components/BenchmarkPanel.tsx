@@ -7,7 +7,7 @@ const statusTone = (s: string) => (s === "OK" ? "calm" : s === "DEGRADED" ? "war
 
 export function BenchmarkPanel({ rate, history }: { rate: RateView | null; history: { period: number; apr: number }[] }) {
   return (
-    <Panel title="Benchmark" aside={rate && <>RATE #{rate.seq}, period {rate.period}</>}>
+    <Panel id="benchmark" title="Benchmark" aside={rate && <>RATE #{rate.seq}, period {rate.period}</>}>
       {!rate ? <Empty>No RATE message yet. Start the benchmark agent.</Empty> : (
         <>
           <div className="flex items-center gap-3">

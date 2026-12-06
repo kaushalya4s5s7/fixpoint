@@ -7,7 +7,7 @@ const asNum = (x: unknown) => (typeof x === "number" ? x : null);
 export function HedgerPanel({ hedger }: { hedger: DecisionView | null }) {
   const q = hedger?.quant ?? {};
   return (
-    <Panel title="Hedger" aside={hedger && <>DECISION #{hedger.seq} at {clock(hedger.ts)}</>}>
+    <Panel id="hedger" title="Hedger" aside={hedger && <>DECISION #{hedger.seq} at {clock(hedger.ts)}</>}>
       {!hedger ? <Empty>No hedger decision yet. Start the hedger agent.</Empty> : (
         <>
           <div className="flex flex-wrap items-center gap-3">

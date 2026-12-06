@@ -4,7 +4,7 @@ import { Badge, Empty, Panel, RecordLink, Stat } from "./Panel";
 
 export function ChainPanel({ chain, events }: { chain: ChainView | null; events: EventView[] }) {
   return (
-    <Panel title="FundingSwap contract" aside="JSON-RPC reads, mirror-node events">
+    <Panel id="contract" title="FundingSwap contract" aside="JSON-RPC reads, mirror-node events">
       {!chain ? <Empty>Contract state unavailable (JSON-RPC read failed).</Empty> : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <Stat label="Rate">{chain.fresh ? <Badge tone="calm">fresh</Badge> : <Badge tone="warn">stale: opens revert</Badge>}</Stat>
