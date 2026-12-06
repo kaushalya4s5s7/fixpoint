@@ -10,7 +10,8 @@ This table also goes into the README. Keep it accurate as the build changes.
 | Collateral | **Test token** | fUSD is an HTS token we mint (D8) |
 | Settlement period in the live demo | **Compressed** | 300 s instead of 3600 s (D9) |
 | MM's hedge of its book on a CEX | **Not executed** | Computed and logged only (D11) |
-| Replay LLM outputs | **Recorded** | Tape from one real run, for determinism (D10) |
+| Replay LLM outputs | **Recorded** | One real run of `gemini-3.5-flash-lite`, recorded 2026-12-06, 42 of 42 calls answered; replayed from `replay/llm-tape.json` for determinism, with prompt-hash and input-hash guards (D10). Most of the replay's "LLM" PnL line is spread width that its price-insensitive noise takers make nearly free; the LLM's timing adds about 5 fUSD over always-wide. See `replay/README.md` "Result" |
+| Replay LLM hindsight | **Possible** | Gemini 3.5 flash-lite was trained after Oct 2025 and may know the event. The prompt has no dates, and the recorded reasons cite only the headlines visible at each decision, but recognition cannot be ruled out |
 | Replay takers | **Simulated** | Scripted informed and uninformed flow; parameters stated in the output |
 | Attack buttons "bad venue" and "kill oracle" | **Simulated input** | Sent as NEWS-topic INJECT/CONTROL messages that the benchmark honours only in DEMO_MODE (D15); the on-chain refusals they trigger are real |
 | Hosted dashboard keys | **Hedger key on Vercel** | The dashboard holds the hedger key to run attack 4 (over-allowance pull, refused by the network). Testnet-only funds. NEWS is posted by a dedicated poster account (D24); the owner/operator key is never on Vercel |

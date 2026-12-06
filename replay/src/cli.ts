@@ -28,8 +28,11 @@ const venues = loadVenues();
 if (venues.length < 3) { console.error(`need >= 3 venue CSVs in replay/data, found ${venues.length}`); process.exit(1); }
 
 const r = await runReplay({ venues, headlines: loadHeadlines(), cfg: mock ? { ...REPLAY_CONFIG, model: "mock-calm" } : REPLAY_CONFIG }, perceive);
-fs.mkdirSync(RESULTS_DIR, { recursive: true });
-fs.writeFileSync(path.join(RESULTS_DIR, mock ? "oct2025.mock.json" : "oct2025.json"), JSON.stringify(r) + "\n");
+// --check only compares: it never rewrites the committed results/oct2025.json (or the hash).
+if (!check) {
+  fs.mkdirSync(RESULTS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(RESULTS_DIR, mock ? "oct2025.mock.json" : "oct2025.json"), JSON.stringify(r) + "\n");
+}
 
 const fmt = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 0 });
 if (mock) console.log("MOCK PERCEIVER (always calm, no LLM): not the published result");
@@ -39,11 +42,21 @@ for (const k of ["passive", "agent"] as const) {
   const s = r.summary[k];
   console.log(`${k.padEnd(12)} ${fmt(s.pnl).padStart(16)} ${fmt(s.maxDrawdown).padStart(14)} ${String(s.fills).padStart(7)} ${fmt(s.volume).padStart(8)}`);
 }
-console.log(`agent − passive: ${fmt(r.summary.agentMinusPassive)} fUSD`);
+console.log(`agent − passive: ${fmt(r.summary.agentMinusPassive)} fUSD = quant skew/σ + LLM − cost of failing closed`);
 const d = r.summary.decomposition;
 const opt = (x: number | null) => (x === null ? "n/a (no tape)" : `${fmt(x)} fUSD`);
-console.log(`decomposition (D30): passive ${fmt(d.passivePnl)} | agent quant-only ${fmt(d.agentQuantOnlyPnl)} | agent with tape ${opt(d.agentTapePnl)}`);
-console.log(`  quant contribution (quant-only − passive) ${fmt(d.quantContribution)} fUSD; LLM contribution (tape − quant-only) ${opt(d.llmContribution)}`);
+const sgn = (x: number) => `${x >= 0 ? "+" : "−"}${fmt(Math.abs(x))}`;
+console.log("decomposition (D30), fUSD:");
+console.log(`  passive, quotes while the contract is fresh   ${fmt(d.passiveIsFreshPnl)}`);
+console.log(`  passive, no post → no trade (agent's rule)     ${fmt(d.passiveNoPostNoTradePnl)}`);
+console.log(`  agent, quant core only                        ${fmt(d.agentQuantOnlyPnl)}`);
+console.log(`  agent, with the LLM tape                      ${opt(d.agentTapePnl)}`);
+console.log(`  cost of failing closed (passive fresh − passive no-post)   ${fmt(d.failClosedCost)} (counts against the agent)`);
+console.log(`  quant skew/σ (quant-only − passive no-post)                ${sgn(d.quantSkewSigma)}`);
+console.log(`  LLM (tape − quant-only; mostly spread width)               ${d.llmContribution === null ? "n/a (no tape)" : sgn(d.llmContribution)}`);
+console.log(`  agent, always wide (×2.5 spread, ×0.5 size, no LLM)        ${fmt(d.agentAlwaysWidePnl)} (max drawdown ${d.agentAlwaysWideMaxDrawdown.toFixed(2)})`);
+console.log(`  LLM timing over always-wide (tape − always-wide)           ${d.llmTimingOverAlwaysWide === null ? "n/a (no tape)" : sgn(d.llmTimingOverAlwaysWide)}`);
+console.log("  (noise takers here trade at any spread, so width is nearly free; README \"Result\")");
 console.log(`hash ${r.hash}`);
 
 const hashFile = path.join(RESULTS_DIR, "oct2025.hash");

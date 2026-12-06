@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "replay": "tsx src/cli.ts",
     "fetch-data": "tsx src/fetch/cli.ts",
-    "record-tape": "tsx scripts/record-tape.ts"
+    "record-tape": "tsx scripts/record-tape.ts",
+    "sensitivity": "tsx scripts/sensitivity.ts"
   },
   "devDependencies": {
     "@types/node": "^22",

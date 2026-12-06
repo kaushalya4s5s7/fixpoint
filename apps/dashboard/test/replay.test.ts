@@ -35,3 +35,21 @@ describe("isReplayFile", () => {
     }
   });
 });
+
+describe("replay decomposition (W6 D30)", () => {
+  const D = {
+    passiveIsFreshPnl: 37.4, passiveNoPostNoTradePnl: 23.5, failClosedCost: 14, quantSkewSigma: 0.6, agentQuantOnlyPnl: 24.1,
+    agentTapePnl: 96.4, llmContribution: 72.3, agentAlwaysWidePnl: 91, agentAlwaysWideMaxDrawdown: 4.78, llmTimingOverAlwaysWide: 5.4,
+  };
+  it("accepts a file with or without a decomposition, rejects a malformed one, and feeds the always-wide tiles", async () => {
+    const { alwaysWideTiles, isReplayFile } = await import("@/lib/replay");
+    const base = mockReplay();
+    const withD = { ...base, summary: { ...base.summary, decomposition: D } };
+    expect(isReplayFile(withD)).toBe(true);
+    expect(isReplayFile({ ...base, summary: { ...base.summary, decomposition: { ...D, agentTapePnl: null, llmContribution: null, llmTimingOverAlwaysWide: null } } })).toBe(true);
+    expect(isReplayFile({ ...base, summary: { ...base.summary, decomposition: { ...D, agentAlwaysWideMaxDrawdown: "x" } } })).toBe(false);
+    expect(isReplayFile({ ...base, summary: { ...base.summary, decomposition: 1 } })).toBe(false);
+    expect(alwaysWideTiles(withD.summary)).toEqual({ timing: 5.4, wideMaxDrawdown: 4.78 });
+    expect(alwaysWideTiles(base.summary)).toBeNull();
+  });
+});

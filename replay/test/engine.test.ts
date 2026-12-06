@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { MmPerceptionRaw } from "@fixpoint/quant";
 import { sha256Hex } from "@fixpoint/shared";
 import { runReplay } from "../src/engine";
-import { mockCalmPerceiver, TAPE_PROMPT_HASH, tapePerceiver, TapeMismatchError, type Tape } from "../src/tape";
+import { alwaysWidePerceiver, mockCalmPerceiver, TAPE_PROMPT_HASH, tapePerceiver, TapeMismatchError, type Tape } from "../src/tape";
 import type { ReplayConfig, VenueSeries } from "../src/types";
 
 const H = 28_800;
@@ -65,17 +65,34 @@ describe("runReplay", () => {
     expect(first.passive.bid).toBe(first.agent.bid);
     expect(first.passive.ask).toBe(first.agent.ask);
   });
-  it("decomposes PnL: passive, agent quant-only, agent with the LLM perceiver; LLM contribution = LLM run − quant-only (D30)", async () => {
-    const llm = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
-    const quantOnly = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, null);
-    const calmLlm = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, mockCalmPerceiver);
+  it("decomposes PnL in one run: two passive rules, quant-only, tape; the parts add up to agent − passive (D30)", async () => {
+    // A DEGRADED gap (venue c misses k = 250..251) so the two passive rules differ.
+    const gap = [VENUES[0]!, VENUES[1]!, { id: "c", rows: VENUES[2]!.rows.filter((_, k) => k < 250 || k > 251) }];
+    const llm = await runReplay({ venues: gap, headlines: [], cfg: CFG }, panicNearCrash);
+    const quantOnly = await runReplay({ venues: gap, headlines: [], cfg: CFG }, null);
+    const calmLlm = await runReplay({ venues: gap, headlines: [], cfg: CFG }, mockCalmPerceiver);
     const d = llm.summary.decomposition;
-    expect(d.passivePnl).toBe(llm.summary.passive.pnl);
+    expect(d.passiveIsFreshPnl).toBe(llm.summary.passive.pnl);
     expect(d.agentTapePnl).toBe(llm.summary.agent.pnl);
     expect(d.agentQuantOnlyPnl).toBe(quantOnly.summary.agent.pnl);
+    // The old-rule passive is a separate book: it never quotes without a post, so it differs from the isFresh passive here.
+    expect(d.passiveNoPostNoTradePnl).not.toBe(d.passiveIsFreshPnl);
+    expect(d.failClosedCost).toBeCloseTo(d.passiveIsFreshPnl - d.passiveNoPostNoTradePnl, 6);
+    expect(d.quantSkewSigma).toBeCloseTo(d.agentQuantOnlyPnl - d.passiveNoPostNoTradePnl, 6);
     expect(d.llmContribution).toBeCloseTo(d.agentTapePnl! - d.agentQuantOnlyPnl, 6);
-    expect(d.quantContribution).toBeCloseTo(d.agentQuantOnlyPnl - d.passivePnl, 6);
     expect(d.llmContribution).not.toBe(0); // the panic perceiver pauses through the crash
+    // agent − passive(isFresh) = quant skew/σ + LLM − fail-closed cost.
+    expect(llm.summary.agentMinusPassive).toBeCloseTo(d.quantSkewSigma + d.llmContribution! - d.failClosedCost, 5);
+    // The same numbers whatever else runs alongside: the old-rule passive has its own taker stream.
+    expect(quantOnly.summary.decomposition.passiveNoPostNoTradePnl).toBe(d.passiveNoPostNoTradePnl);
+    expect(quantOnly.summary.decomposition.passiveIsFreshPnl).toBe(d.passiveIsFreshPnl);
+    // The always-wide book (constant ×2.5 spread, ×0.5 size): what the agent makes by widening all the time, no LLM timing.
+    const wide = await runReplay({ venues: gap, headlines: [], cfg: CFG }, alwaysWidePerceiver);
+    expect(d.agentAlwaysWidePnl).toBe(wide.summary.agent.pnl);
+    expect(d.agentAlwaysWideMaxDrawdown).toBe(wide.summary.agent.maxDrawdown);
+    expect(d.llmTimingOverAlwaysWide).toBeCloseTo(d.agentTapePnl! - d.agentAlwaysWidePnl, 6);
+    expect(quantOnly.summary.decomposition.agentAlwaysWidePnl).toBe(d.agentAlwaysWidePnl); // own stream: same in every run
+    expect(quantOnly.summary.decomposition.llmTimingOverAlwaysWide).toBeNull();
     // No LLM (null): the agent is the quant-only run and the tape line stays empty.
     expect(quantOnly.summary.decomposition).toMatchObject({ agentQuantOnlyPnl: quantOnly.summary.agent.pnl, agentTapePnl: null, llmContribution: null });
     // An always-calm "LLM" adds nothing over the quant core.
@@ -127,9 +144,10 @@ describe("tapePerceiver", () => {
   const want = { model: "m", promptHash: TAPE_PROMPT_HASH };
   it("replays recorded raw output only when the prompt input hash matches", async () => {
     const raw = { regime: "calm" as const, spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "r" };
-    const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: { "100": { inputHash: sha256Hex("hello"), raw, error: null } } };
+    const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: { "100": { inputHash: sha256Hex("hello"), ok: true, raw, error: null }, "300": { inputHash: sha256Hex("x"), ok: false, raw: null, error: "api 503" } } };
     const p = tapePerceiver(tape, { allowMissing: false, ...want });
     expect(await p(100, "hello")).toEqual(raw);
+    expect(await p(300, "x")).toBeNull(); // a failed call (ok: false) replays as no output → the cautious default
     await expect(p(100, "changed")).rejects.toBeInstanceOf(TapeMismatchError);
     await expect(p(200, "x")).rejects.toThrow(/no tape entry/);
     expect(await tapePerceiver(tape, { allowMissing: true, ...want })(200, "x")).toBeNull();
@@ -147,7 +165,7 @@ describe("tapePerceiver", () => {
     const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: {} };
     const recorded = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, async (ts, input) => {
       const raw = await panicNearCrash(ts);
-      tape.entries[String(ts)] = { inputHash: sha256Hex(input), raw, error: null };
+      tape.entries[String(ts)] = { inputHash: sha256Hex(input), ok: true, raw, error: null };
       return raw;
     });
     const replayed = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, tapePerceiver(tape, { allowMissing: false, ...want }));

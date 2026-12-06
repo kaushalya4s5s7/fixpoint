@@ -2,7 +2,8 @@ import type { MmPerceptionRaw } from "@fixpoint/quant";
 import { SYSTEM_PROMPT } from "@fixpoint/market-maker";
 import { sha256Hex } from "@fixpoint/shared";
 
-export interface TapeEntry { inputHash: string; raw: MmPerceptionRaw | null; error: string | null }
+/** One recorded call. ok: false = the call failed (error says why; raw is null) and replays as null, i.e. the cautious default. */
+export interface TapeEntry { inputHash: string; ok: boolean; raw: MmPerceptionRaw | null; error: string | null }
 /**
  * Recorded LLM output. Header: the model id and the hash of the MM's perception system prompt it was recorded with. The replay
  * refuses a tape whose header differs from the code it runs, as it refuses an entry whose prompt input differs.
@@ -29,7 +30,7 @@ export function tapePerceiver(tape: Tape, o: { allowMissing: boolean; model: str
     const e = tape.entries[String(ts)];
     if (!e) { if (o.allowMissing) return null; throw new Error(`no tape entry for ${new Date(ts * 1000).toISOString()} (re-record: pnpm --filter @fixpoint/replay record-tape)`); }
     if (e.inputHash !== sha256Hex(input)) throw new TapeMismatchError(`tape input mismatch at ${new Date(ts * 1000).toISOString()}: re-record the tape`);
-    return e.raw;
+    return e.ok ? e.raw : null; // a failed call replays exactly as live: no output → decideMm's cautious default
   };
 }
 
@@ -38,3 +39,9 @@ export function tapePerceiver(tape: Tape, o: { allowMissing: boolean; model: str
  * widening or pause). The engine uses it for the quant-only line of the decomposition (D30) and for `pnpm replay -- --mock`.
  */
 export const mockCalmPerceiver: Perceiver = async () => ({ regime: "calm", spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "mock perceiver: no LLM" });
+
+/**
+ * The always-wide perceiver: constant "stressed", spread ×2.5, size ×0.5, never pause. The engine runs it as a fifth book to
+ * separate the LLM's timing from plain spread width (D30). ×2.5/×0.5 is the recorded tape's most common answer (28 of 42), not tuned.
+ */
+export const alwaysWidePerceiver: Perceiver = async () => ({ regime: "stressed", spreadMultiplier: 2.5, sizeMultiplier: 0.5, pause: false, reason: "always wide: no LLM" });
