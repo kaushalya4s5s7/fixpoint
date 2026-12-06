@@ -8,7 +8,8 @@
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc -p tsconfig.json",
-    "parity:fixtures": "${NAUTILUS_LAB:-../../../nautilus_lab}/.venv/bin/python parity/make_fixtures.py"
+    "parity:fixtures": "${NAUTILUS_LAB:-../../../nautilus_lab}/.venv/bin/python parity/make_fixtures.py",
+    "stress-move": "tsx src/cli/stress-move.ts"
   },
   "devDependencies": {
     "@types/node": "^22",
