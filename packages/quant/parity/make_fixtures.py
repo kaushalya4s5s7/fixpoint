@@ -30,6 +30,12 @@ series = {
     "short": calm[:10],
     "flat": np.full(50, 0.1),
     "unit_root": np.cumsum(rng.normal(0, 0.01, 300)) + 0.1,
+    # b < 0 before clipping, so b == 0 after the clip
+    "alternating": np.array([0.0, 0.2] * 25),
+    # 0.125 sums exactly in binary, so var == 0 exactly and b == 0 in both languages (contrast with "flat")
+    "flat_exact": np.full(50, 0.125),
+    # the minimum ouFit accepts
+    "three": np.array([0.1, 0.13, 0.08]),
 }
 
 cases = []
@@ -55,7 +61,7 @@ for name, x in series.items():
         sums = simulate_floating_sums(x, 12, 200, 7, 4, 540)
         c["sims_n12_p200_s7"] = sums
         K = swap_rate(x, n=12, spread_apr=0.0, lookback=540)
-        c["hedge"] = {str(lim): choose_hedge_ratio(sums, K, 12, lim) for lim in (-0.05, 0.0, 0.05, 1.0)}
+        c["hedge"] = {str(lim): choose_hedge_ratio(sums, K, 12, lim) for lim in (-0.5, -0.05, 0.0, 0.05, 1.0)}  # -0.5: infeasible at every ratio
         c["hedgeK"] = K
     cases.append(c)
 

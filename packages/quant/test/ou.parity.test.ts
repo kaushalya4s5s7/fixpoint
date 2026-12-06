@@ -11,6 +11,9 @@ describe("mulberry32 parity", () => {
   }
 });
 
+// "flat" (constant 0.1) is a rounding-sensitive canary: its x-variance is ~1e-33 rather than 0, so b lands on the
+// 0.995 clip only because TS and numpy happen to round the mean the same way. If it ever breaks on a toolchain bump,
+// relax only its b (and dependent mu/a) assertion; "flat_exact" (0.125, var == 0 exactly, b == 0) must keep passing.
 describe.each(cases)("OU parity: $name", (c) => {
   it("ouFit matches hedges.ou_fit", () => {
     const f = ouFit(c.input);
@@ -26,6 +29,15 @@ describe.each(cases)("OU parity: $name", (c) => {
   it("swapTheo matches swap_rate with zero spread", () => {
     close(swapTheo(c.input, 12, 540), c.swapTheo.n12_lb540, "n12");
     close(swapTheo(c.input, 90, 100), c.swapTheo.n90_lb100, "n90");
+  });
+});
+
+describe("degenerate series", () => {
+  it("alternating → b clipped to 0; flat_exact → b exactly 0; three points accepted", () => {
+    const by = (n: string) => cases.find((c) => c.name === n)!;
+    expect(ouFit(by("alternating").input).b).toBe(0);
+    expect(ouFit(by("flat_exact").input).b).toBe(0);
+    expect(by("three").input.length).toBe(3);
   });
 });
 

@@ -3,15 +3,24 @@ import { applyHedgerPerception, chooseHedgeRatio } from "../src/index";
 import { cases, close } from "./parity";
 
 describe.each(cases.filter((c) => c.hedge))("hedge ratio parity: $name", (c) => {
-  for (const lim of ["-0.05", "0", "0.05", "1"]) {
+  // Fixture keys are Python str(float): "-0.5", "-0.05", "0.0", "0.05", "1.0".
+  for (const lim of Object.keys(c.hedge)) {
     it(`cvarLimit ${lim}`, () => {
-      const py = c.hedge[lim === "0" ? "0.0" : lim === "1" ? "1.0" : lim];
+      const py = c.hedge[lim];
       const ts = chooseHedgeRatio({ sums: c.sims_n12_p200_s7, K: c.hedgeK, n: 12, cvarLimit: Number(lim) });
       expect(ts.ratio).toBe(py.ratio);
       expect(ts.feasible).toBe(py.feasible);
       ts.table.forEach((row, i) => { close(row.mean, py.table[i].mean, "mean"); close(row.cvar, py.table[i].cvar, "cvar"); expect(row.feasible).toBe(py.table[i].feasible); });
     });
   }
+});
+
+describe("hedge fixture coverage", () => {
+  it("includes infeasible cases (cvarLimit -0.5 → max ratio, feasible false)", () => {
+    const infeasible = cases.filter((c) => c.hedge).map((c) => c.hedge["-0.5"]);
+    expect(infeasible.length).toBeGreaterThan(0);
+    for (const r of infeasible) expect(r).toMatchObject({ ratio: 1, feasible: false });
+  });
 });
 
 describe("hedge rules", () => {
