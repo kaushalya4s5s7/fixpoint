@@ -86,7 +86,7 @@ export const Cosign = () => {
         </svg>
         <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
           <Count from={0} to={84} start={tWait} dur={tHuman + 6 - tWait} fmt={(v) => `${Math.round(v)} s`} style={{ fontFamily: F.display, fontSize: 100, fontWeight: 600 }} />
-          <div style={{ fontSize: 28, color: signed ? C.good : C.muted }}>{signed ? "signed by the approver" : "waiting for a signature"}</div>
+          <div style={{ fontSize: 23, color: signed ? C.good : C.muted, textAlign: "center", maxWidth: 260, lineHeight: 1.25 }}>{signed ? "signed by a human" : "waiting for a signature"}</div>
         </div>
       </div>
       <div style={{ position: "absolute", left: 760, top: 360, display: "flex", flexDirection: "column", gap: 26 }}>
