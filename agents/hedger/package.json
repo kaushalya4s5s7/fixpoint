@@ -13,7 +13,6 @@
     "approve-direct": "tsx src/approve-direct.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
     "@fixpoint/quant": "workspace:^",
     "@fixpoint/shared": "workspace:^",
     "@hashgraph/sdk": "^2.81.0",

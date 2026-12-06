@@ -7,7 +7,7 @@ const base = (over: Partial<MmState> = {}): MmState => ({
   history: hist, nowS: 1_765_000_000, lastPeriod: 5_883_333, fresh: true,
   inventoryUnits: 0n, notionalPeriodsUnits: 0n, maxInventoryUnits: 500_000n * 10n ** 6n, maxDv01Units: 50_000n,
   chainPaused: false, pausedSinceS: null, pausedByMm: false, minPauseSeconds: 600, nPeriods: 12, quoteTtlS: 60,
-  mmAddress: "0x" + "aa".repeat(20), nonceBase: 1_000n, model: "claude-sonnet-5-5",
+  mmAddress: "0x" + "aa".repeat(20), nonceBase: 1_000n, model: "gemini-3.5-flash-lite",
   params: { gamma: 0.5, k: 50, minHalfSpread: 0.01, baseSize: 10_000, invBuffer: 0.1, periodSeconds: 300, lookback: 540 },
   ...over,
 });

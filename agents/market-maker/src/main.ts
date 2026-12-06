@@ -72,7 +72,7 @@ async function main() {
       counter += 10n;
       return { state: { ...g.state, nonceBase: BigInt(nowS) * 1_000_000n + counter }, facts: g.facts };
     },
-    perceive: (facts) => perceive(buildPerceptionInput(facts), { model: cfg.LLM_MODEL, timeoutMs: cfg.LLM_TIMEOUT_MS }),
+    perceive: (facts) => perceive(buildPerceptionInput(facts), { apiKey: cfg.GEMINI_API_KEY, model: cfg.LLM_MODEL, timeoutMs: cfg.LLM_TIMEOUT_MS }),
     decide: decideMm,
     submitDecision: async (body) => (await submitMessage(client, cfg.TOPIC_DECISIONS, fitDecision({ v: 1, ts: Date.now(), nonce: makeNonce(), ...body }))).seq,
     publishQuote: async (q, seq) => {
