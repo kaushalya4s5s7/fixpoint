@@ -34,6 +34,6 @@ Checks (mirror node): for each of the first four posts the event `hcsSeq` equals
 
 Gas (mirror `gas_used` / limit): postRate 91,776 (first) then 101,649 / 140,098; settle 34,393 then 36,567 / 50,411 (no live swaps; `lastSettled` still advanced each period). Settled for 5988487 through 5988490 and 5988492 by the keeper.
 
-HBAR: benchmark balance 50.000 to 48.937 over the first four posted periods (about 14 min, 13 HCS messages at ~1/min, 4 postRate, 4 settle), about 0.27 HBAR per period including the 1/min HCS RATE messages. Roughly 0.5 HBAR/hour per 12 periods is not exact; budget ~3.2 HBAR/hour.
+HBAR: benchmark balance 50.000 to 48.937 over the first four posted periods (about 14 min, 13 HCS messages at ~1/min, 4 postRate, 4 settle), about 0.27 HBAR per period including the 1/min HCS RATE messages. Budget about 4.5 HBAR/hour.
 
 Fail closed: agent stopped (SIGINT) after the post at 08:50:51Z. At 09:01:06Z (more than 600 s later) `check-deploy.ts` printed `isFresh: false, liveSwaps: 0`. Restart at 09:01:19Z logged `resumeFrom: 5988490`, then posted period 5988492 (hcsSeq 14, higher period) and the keeper settled it; period 5988491 was never posted (a gap, as expected).
