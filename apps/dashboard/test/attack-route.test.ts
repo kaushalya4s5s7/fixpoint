@@ -73,16 +73,27 @@ describe("POST /api/attack/[name] (live, launchers stubbed)", () => {
   });
   it("enforces the cross-instance cooldown from the latest NEWS message before any NEWS post or hedger tx", async () => {
     vi.mocked(actions.latestNewsTs).mockResolvedValue(String(Date.now() / 1000 - 30));
-    for (const [name, query] of [["headline", ""], ["oversize", ""], ["kill-oracle", ""], ["kill-oracle", "?step=probe"]] as const) {
+    for (const [name, query] of [["headline", ""], ["bad-venue", ""], ["oversize", ""], ["kill-oracle", ""]] as const) {
       const r = await call(name, { query });
       expect(r.status).toBe(429);
       expect((await r.json()).error).toMatch(/another attack ran 30 s ago/);
     }
     expect(actions.launchHeadline).not.toHaveBeenCalled();
     expect(actions.launchOversize).not.toHaveBeenCalled();
-    expect(actions.probeOpen).not.toHaveBeenCalled();
-    // resume is exempt: it undoes our own halt, which is itself the most recent NEWS.
+    // probe and resume are exempt: they follow our own halt, which is itself the most recent NEWS. A 429 on the probe
+    // would lose the outcome against an already-stale contract; a 429 on resume would leave the benchmark halted.
+    const probe = await call("kill-oracle", { query: "?step=probe" });
+    expect(probe.status).toBe(200);
+    expect((await probe.json()).outcome.status).toBe("refused");
     expect((await (await call("kill-oracle", { query: "?step=resume" })).json()).launched.seq).toBe(4);
+  });
+  it("exempt steps still need the token and keep their own per-instance cooldown", async () => {
+    vi.mocked(actions.latestNewsTs).mockResolvedValue(String(Date.now() / 1000 - 30));
+    expect((await call("kill-oracle", { query: "?step=probe", token: null })).status).toBe(401);
+    expect((await call("kill-oracle", { query: "?step=probe" })).status).toBe(200);
+    expect((await call("kill-oracle", { query: "?step=probe" })).status).toBe(429);
+    expect(actions.probeOpen).toHaveBeenCalledTimes(1);
+    expect(actions.latestNewsTs).not.toHaveBeenCalled();
   });
   it("fails closed when the NEWS cooldown cannot be read", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

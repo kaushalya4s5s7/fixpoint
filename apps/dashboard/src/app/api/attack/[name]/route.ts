@@ -26,9 +26,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ name: string }
 
   const denied = checkToken(req);
   if (denied) return NextResponse.json({ error: denied.error }, { status: denied.status });
-  // Cross-instance cooldown before any NEWS post or hedger tx. Resume is exempt: it undoes our own halt, which is
-  // normally the latest NEWS, and blocking it would leave the benchmark halted.
-  if (step !== "resume") {
+  // Cross-instance cooldown before any new attack. The kill-oracle steps are exempt: they follow our own halt, which is
+  // normally the latest NEWS. A 429 on probe would lose the outcome against an already-stale contract; a 429 on resume
+  // would leave the benchmark halted. Both still need the token and keep their own per-instance cooldown below.
+  if (step === null) {
     let ts: string | null;
     try { ts = await latestNewsTs(); } catch (e) { return fail("cooldown read", e, "cannot read the NEWS topic to check the cooldown; nothing sent"); }
     const busy = newsCooldown(ts);
