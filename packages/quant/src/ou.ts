@@ -4,6 +4,8 @@ import { InsufficientHistoryError, type OuFit, type OuFitFull } from "./types";
 /** Discrete OU = AR(1): f[t+1] = a + b f[t] + e. b clipped to [0, 0.995] (hedges.ou_fit). Needs >= 3 points (fail closed). */
 export function ouFitFull(rates: readonly number[]): OuFitFull {
   if (rates.length < 3) throw new InsufficientHistoryError(3, rates.length);
+  // Fail closed: a NaN/Infinity print would otherwise flow through as NaN mu/b/resid (and NaN simulated sums downstream).
+  if (!rates.every(Number.isFinite)) throw new Error("ouFit: non-finite rate in history");
   const x = rates.slice(0, -1);
   const y = rates.slice(1);
   const xm = mean(x);
@@ -21,6 +23,7 @@ export function ouFitFull(rates: readonly number[]): OuFitFull {
   const mu = a / (1 - b);
   const resid = y.map((v, i) => v - (a + b * x[i]!));
   const sigma = resid.length > 1 ? std1(resid) : 0;
+  if (![mu, b, sigma, a].every(Number.isFinite) || !resid.every(Number.isFinite)) throw new Error("ouFit: non-finite fit (overflow)");
   return { mu, b, sigma, a, resid };
 }
 

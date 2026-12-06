@@ -11,6 +11,12 @@ const DEFAULT_RATIOS = [0, 0.25, 0.5, 0.75, 1] as const;
 export function chooseHedgeRatio(p: HedgeRatioParams): HedgeRatioResult {
   const ratios = p.ratios ?? DEFAULT_RATIOS;
   const q = p.q ?? 0.95;
+  // Fail closed (rule 3): garbage in must not silently become "infeasible → full hedge".
+  if (p.sums.length === 0 || !p.sums.every(Number.isFinite)) throw new Error("chooseHedgeRatio: sums must be non-empty and finite");
+  if (!Number.isFinite(p.K)) throw new Error("chooseHedgeRatio: K must be finite");
+  if (ratios.length === 0 || !ratios.every(Number.isFinite)) throw new Error("chooseHedgeRatio: ratios must be non-empty and finite");
+  if (!(Number.isInteger(p.n) && p.n >= 1)) throw new Error("chooseHedgeRatio: n must be an integer >= 1");
+  if (Number.isNaN(p.cvarLimit)) throw new Error("chooseHedgeRatio: cvarLimit is NaN");
   const table: HedgeRatioRow[] = ratios.map((h) => {
     const net = p.sums.map((s) => (s + h * (p.n * p.K - s)) / p.n);
     const cvar = cvarLower(net, q);

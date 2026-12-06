@@ -26,6 +26,17 @@ describe("hedge rules", () => {
     const none = chooseHedgeRatio({ sums: [-12, -12], K: -0.5, n: 12, cvarLimit: 0.1 });
     expect(none).toMatchObject({ ratio: 1, feasible: false });
   });
+  it("throws on garbage inputs instead of defaulting to a full hedge (I1)", () => {
+    const ok = { sums: [1.2, -0.5, 0.3], K: 0.1, n: 12, cvarLimit: 0.05 };
+    expect(() => chooseHedgeRatio({ ...ok, sums: [1.2, Number.NaN] })).toThrow(/sums/);
+    expect(() => chooseHedgeRatio({ ...ok, sums: [] })).toThrow(/sums/);
+    expect(() => chooseHedgeRatio({ ...ok, K: Number.NaN })).toThrow(/K/);
+    expect(() => chooseHedgeRatio({ ...ok, K: Number.POSITIVE_INFINITY })).toThrow(/K/);
+    expect(() => chooseHedgeRatio({ ...ok, ratios: [] })).toThrow(/ratios/);
+    expect(() => chooseHedgeRatio({ ...ok, ratios: [0, Number.NaN] })).toThrow(/ratios/);
+    expect(() => chooseHedgeRatio({ ...ok, n: 0 })).toThrow(/n/);
+    expect(() => chooseHedgeRatio({ ...ok, cvarLimit: Number.NaN })).toThrow(/cvarLimit/);
+  });
   it("LLM may only LOWER cvarLimit (hedge more); broken LLM leaves it unchanged", () => {
     expect(applyHedgerPerception(0.05, { regime: "panic", cvarLimit: 0.0, reason: "r" }).cvarLimit).toBe(0.0);
     const raised = applyHedgerPerception(0.05, { regime: "calm", cvarLimit: 0.5, reason: "go big" });

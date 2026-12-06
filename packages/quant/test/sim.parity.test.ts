@@ -15,6 +15,10 @@ describe("sim properties", () => {
     expect(simulateFloatingSums({ history: h, n: 12, paths: 50, seed: 1 })).toEqual(a);
     expect(simulateFloatingSums({ history: h, n: 12, paths: 50, seed: 2 })).not.toEqual(a);
   });
+  it("throws on NaN in the history instead of returning NaN sums (I1)", () => {
+    const bad = [...h.slice(0, 100), Number.NaN, ...h.slice(101)];
+    expect(() => simulateFloatingSums({ history: bad, n: 12, paths: 10, seed: 1 })).toThrow(/non-finite/);
+  });
   it("throws when residuals are fewer than the block", () => {
     expect(() => simulateFloatingSums({ history: [0.1, 0.2, 0.15, 0.12], n: 3, paths: 1, seed: 1, block: 4 })).toThrow();
   });

@@ -35,3 +35,14 @@ describe("fail closed on short history", () => {
     expect(() => swapTheo([0.1], 12)).toThrow(InsufficientHistoryError);
   });
 });
+
+describe("fail closed on non-finite history", () => {
+  it("ouFit / ouFitFull / swapTheo throw on NaN or Infinity in the history", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const h = [0.1, 0.12, bad, 0.11, 0.09];
+      expect(() => ouFitFull(h)).toThrow(/non-finite/);
+      expect(() => ouFit(h)).toThrow(/non-finite/);
+      expect(() => swapTheo(h, 12)).toThrow(/non-finite/);
+    }
+  });
+});
