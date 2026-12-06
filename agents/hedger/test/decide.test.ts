@@ -42,8 +42,22 @@ describe("decideHedge", () => {
     const o = decideHedge(base({ largeAllowance: 1_000_000 }), strict);
     expect(o.decision.decision).toBe("HEDGE");
     expect(o.action).toMatchObject({ type: "open", notionalUnits: 80_000n * 10n ** 6n });
-    // an allowance smaller than the trade does not count
-    expect(decideHedge(base({ largeAllowance: 79_999 }), strict).decision.decision).toBe("SCHEDULE");
+    // an allowance at or below the threshold does not count
+    expect(decideHedge(base({ largeAllowance: 50_000 }), strict).decision.decision).toBe("SCHEDULE");
+  });
+  it("a trade exactly at largeNotional opens without a co-sign (the contract gates only notional > largeNotional)", () => {
+    const d = decideHedge(base({ alreadyHedged: 50_000 }), strict); // delta 50k == threshold 50k
+    expect(d.decision.decision).toBe("HEDGE");
+    expect(d.action).toMatchObject({ type: "open", notionalUnits: 50_000n * 10n ** 6n });
+  });
+  it("after a co-sign for less than the new trade, opens min(trade, allowance) instead of scheduling again", () => {
+    // 80k wanted, 60k approved (> 50k threshold): open 60k, not another SCHEDULE that would stall forever
+    const d = decideHedge(base({ largeAllowance: 60_000 }), strict);
+    expect(d.decision.decision).toBe("HEDGE");
+    expect(d.action).toMatchObject({ type: "open", notionalUnits: 60_000n * 10n ** 6n });
+    expect(d.decision.action).toMatchObject({ notional: 60_000 });
+    // an allowance at or below the threshold is useless for a large open: schedule
+    expect(decideHedge(base({ largeAllowance: 50_000 }), strict).decision.decision).toBe("SCHEDULE");
   });
   it("caps the trade at the quote size", () => {
     const d = decideHedge(base({ largeThreshold: 1e9 }), strict);

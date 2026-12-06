@@ -64,13 +64,23 @@ export function decideHedge(s: HedgeState, raw: HedgerPerceptionRaw | null): Hed
   if (whole < MIN_NOTIONAL_FUSD) return skip("below-min-notional", quant); // the contract would revert ExceedsQuoteSize
   if (s.liveSwaps >= MAX_LIVE_PER_TAKER) return skip("too-many-swaps", quant); // the contract would revert TooManySwaps
 
-  const units = fusdToUnits(whole);
-  const checks = [{ name: "min-trade", ok: true }, { name: "quote-size", ok: whole <= quoteMax }];
+  let units = fusdToUnits(whole);
+  const checks: DecisionBody["policy"]["checks"] = [{ name: "min-trade", ok: true }, { name: "quote-size", ok: whole <= quoteMax }];
   // Compare in base units, as FundingSwap.open does: notional > largeNotional needs largeAllowance >= notional.
-  if (units > fusdToUnits(s.largeThreshold) && fusdToUnits(s.largeAllowance) < units) {
-    return { decision: body("SCHEDULE", quant, [...checks, { name: "human-cosign", ok: false, detail: "awaiting approver" }], { notional: whole, taker: s.hedgerAddress }),
-      action: { type: "schedule", notionalUnits: units } };
+  const thresholdUnits = fusdToUnits(s.largeThreshold);
+  const allowanceUnits = fusdToUnits(s.largeAllowance);
+  if (units > thresholdUnits && allowanceUnits < units) {
+    if (allowanceUnits > thresholdUnits) {
+      // A co-sign exists but for less than today's trade (the target moved). Use what was approved instead of
+      // scheduling again, which would stall: open min(trade, allowance), whole fUSD.
+      units = fusdToUnits(Math.floor(unitsToFusd(allowanceUnits)));
+      checks.push({ name: "human-cosign", ok: true, detail: "partial: capped at approved allowance" });
+    } else {
+      return { decision: body("SCHEDULE", quant, [...checks, { name: "human-cosign", ok: false, detail: "awaiting approver" }], { notional: whole, taker: s.hedgerAddress }),
+        action: { type: "schedule", notionalUnits: units } };
+    }
   }
-  return { decision: body("HEDGE", quant, checks, { notional: whole, nonce: s.best.quote.nonce.toString(), quoteSeq: Number(s.best.quoteSeq) }),
+  const notionalFusd = Math.round(unitsToFusd(units));
+  return { decision: body("HEDGE", { ...quant, notional: notionalFusd }, checks, { notional: notionalFusd, nonce: s.best.quote.nonce.toString(), quoteSeq: Number(s.best.quoteSeq) }),
     action: { type: "open", best: s.best, notionalUnits: units } };
 }
