@@ -52,6 +52,7 @@ Each entry: decision · why · what we gave up. Change an entry here before chan
 - **Why:** the signature becomes `setPaused(bool, uint64 decisionSeq)`. A new function `approveLarge(address taker, uint256 maxNotional, uint64 decisionSeq)` can be called only by the approver. `open` with `notional > caps.largeNotional` consumes that allowance. The hedger wraps `approveLarge` in a Hedera scheduled transaction whose payer is the human approver, so it runs only once the human signs (crux C5). The fallback, with the same interface, is that the human calls `approveLarge` directly.
 - **Gave up:** a pure HCS-only approval.
 - **Amended (W0 review M3):** `cancelNonce(uint256)` carries no `decisionSeq`. It is a manual/maintenance call (MM or owner retiring a signed quote nonce) and sits outside the set of transactions `verify` checks. No agent calls it in its decision loop. The frozen interface is unchanged; this is disclosed in the honesty table.
+- **Amended (W5 review I3):** margin funding (treasury pull, approve, deposit) carries no decisionSeq (the frozen interface has none); it happens only after a HEDGE DECISION and is linked to it by order; verify does not check it.
 
 ## D14 · The decision rules live in `packages/quant`
 - **Why:** that covers the benchmark rule (`computeBenchmark`), the MM quote builder (`buildQuotes`, `applyPerception`) and the hedge chooser. The live agents and the replay then run identical code, and rule 1 holds by construction.
