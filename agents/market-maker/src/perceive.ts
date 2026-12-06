@@ -23,8 +23,8 @@ export interface PerceptionFacts {
 
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 
-/** One headline per line; angle brackets become look-alikes so a headline cannot close or forge the untrusted block. */
-const sanitizeHeadline = (h: string) => h.replace(/\s+/g, " ").replace(/</g, "‹").replace(/>/g, "›").trim();
+/** One headline per line; NFKC first (full-width ＜ → <), then angle brackets become look-alikes so a headline cannot close or forge the untrusted block. */
+const sanitizeHeadline = (h: string) => h.normalize("NFKC").replace(/\s+/g, " ").replace(/</g, "‹").replace(/>/g, "›").trim();
 
 /** Pure and deterministic (W6 replays it): the same facts always give the same prompt. */
 export function buildPerceptionInput(f: PerceptionFacts): string {
