@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DecisionMsgSchema, encodeMessage, fitDecision } from "@fixpoint/shared";
-import { decideMm, type MmState } from "../src/decide";
+import { decideMm, MIN_NOTIONAL_UNITS, type MmState } from "../src/decide";
 
 const hist = Array.from({ length: 300 }, (_, i) => 0.1 + 0.02 * Math.sin(i / 7));
 const base = (over: Partial<MmState> = {}): MmState => ({
   history: hist, nowS: 1_765_000_000, lastPeriod: 5_883_333, fresh: true,
   inventoryUnits: 0n, notionalPeriodsUnits: 0n, maxInventoryUnits: 500_000n * 10n ** 6n, maxDv01Units: 50_000n,
-  chainPaused: false, pausedSinceS: null, minPauseSeconds: 600, nPeriods: 12, quoteTtlS: 60,
+  chainPaused: false, pausedSinceS: null, pausedByMm: false, minPauseSeconds: 600, nPeriods: 12, quoteTtlS: 60,
   mmAddress: "0x" + "aa".repeat(20), nonceBase: 1_000n, model: "claude-sonnet-5-5",
   params: { gamma: 0.5, k: 50, minHalfSpread: 0.01, baseSize: 10_000, invBuffer: 0.1, periodSeconds: 300, lookback: 540 },
   ...over,
@@ -68,14 +68,14 @@ describe("decideMm", () => {
     expect(decideMm(base({ chainPaused: true, pausedSinceS: 1_764_999_990 }), p).decision.decision).toBe("SKIP");
   });
   it("unpause only after minPauseSeconds with fresh data", () => {
-    expect(decideMm(base({ chainPaused: true, pausedSinceS: 1_765_000_000 - 100 }), calm).decision.decision).toBe("SKIP");
-    const d = decideMm(base({ chainPaused: true, pausedSinceS: 1_765_000_000 - 700 }), calm);
+    expect(decideMm(base({ chainPaused: true, pausedByMm: true, pausedSinceS: 1_765_000_000 - 100 }), calm).decision.decision).toBe("SKIP");
+    const d = decideMm(base({ chainPaused: true, pausedByMm: true, pausedSinceS: 1_765_000_000 - 700 }), calm);
     expect(d).toMatchObject({ pauseAction: "unpause", quotes: [] });
     expect(d.decision.decision).toBe("UNPAUSE");
-    expect(decideMm(base({ chainPaused: true, pausedSinceS: 1_765_000_000 - 700, fresh: false }), calm)).toMatchObject({ pauseAction: null });
+    expect(decideMm(base({ chainPaused: true, pausedByMm: true, pausedSinceS: 1_765_000_000 - 700, fresh: false }), calm)).toMatchObject({ pauseAction: null });
   });
   it("does not unpause when the quant core would quote nothing (size 0)", () => {
-    const d = decideMm(base({ chainPaused: true, pausedSinceS: null }), { ...calm, sizeMultiplier: 0 });
+    const d = decideMm(base({ chainPaused: true, pausedByMm: true, pausedSinceS: 1_765_000_000 - 700 }), { ...calm, sizeMultiplier: 0 });
     expect(d).toMatchObject({ pauseAction: null, quotes: [] });
     expect(d.decision.decision).toBe("SKIP");
   });
@@ -90,6 +90,32 @@ describe("decideMm", () => {
     const d = decideMm(base(), { ...calm, sizeMultiplier: 1e-300 });
     expect(d).toMatchObject({ quotes: [], pauseAction: null });
     expect(d.decision.decision).toBe("SKIP");
+  });
+  it("I1: a side below the contract's MIN_NOTIONAL (100 fUSD) is not quoted, and does not justify an unpause", () => {
+    expect(MIN_NOTIONAL_UNITS).toBe(100_000_000n);
+    const tiny = { ...calm, sizeMultiplier: 0.005 }; // 10 000 × 0.005 = 50 fUSD
+    const d = decideMm(base(), tiny);
+    expect(d).toMatchObject({ quotes: [], pauseAction: null });
+    expect(d.decision.action).toMatchObject({ reason: "no-quotable-side" });
+    const u = decideMm(base({ chainPaused: true, pausedByMm: true, pausedSinceS: 1_765_000_000 - 700 }), tiny);
+    expect(u).toMatchObject({ quotes: [], pauseAction: null });
+    expect(u.decision.decision).toBe("SKIP");
+    // exactly 100 fUSD is quotable
+    expect(decideMm(base(), { ...calm, sizeMultiplier: 0.01 }).quotes.map((q) => q.maxNotional)).toEqual([100_000_000n, 100_000_000n]);
+  });
+  it("I2: a pause set by someone other than the MM (owner/human) is never lifted by the MM", () => {
+    for (const p of [calm, { ...calm, pause: true }, null]) {
+      const d = decideMm(base({ chainPaused: true, pausedByMm: false, pausedSinceS: 1_765_000_000 - 7_000 }), p);
+      expect(d).toMatchObject({ quotes: [], pauseAction: null });
+      expect(d.decision.action).toMatchObject({ reason: "owner-paused" });
+    }
+  });
+  it("I2: paused with no known PausedSet event → SKIP pause-origin-unknown (fail closed, no unpause)", () => {
+    for (const pausedByMm of [true, false]) {
+      const d = decideMm(base({ chainPaused: true, pausedByMm, pausedSinceS: null }), calm);
+      expect(d).toMatchObject({ quotes: [], pauseAction: null });
+      expect(d.decision.action).toMatchObject({ reason: "pause-origin-unknown" });
+    }
   });
   it("short history → SKIP (fail closed)", () => {
     expect(decideMm(base({ history: [0.1, 0.1] }), calm).decision.decision).toBe("SKIP");

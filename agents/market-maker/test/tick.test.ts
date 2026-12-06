@@ -85,7 +85,7 @@ describe("mm tick (rule 2)", () => {
     const hist = Array.from({ length: 300 }, (_, i) => 0.1 + 0.02 * Math.sin(i / 7));
     const state: MmState = {
       history: hist, nowS: 1_765_000_000, lastPeriod: 5_883_333, fresh: true, inventoryUnits: 0n, notionalPeriodsUnits: 0n,
-      maxInventoryUnits: 500_000n * 10n ** 6n, maxDv01Units: 50_000n, chainPaused: false, pausedSinceS: null, minPauseSeconds: 600,
+      maxInventoryUnits: 500_000n * 10n ** 6n, maxDv01Units: 50_000n, chainPaused: false, pausedSinceS: null, pausedByMm: false, minPauseSeconds: 600,
       nPeriods: 12, quoteTtlS: 60, mmAddress: "0x" + "aa".repeat(20), nonceBase: 1n, model: "m",
       params: { gamma: 0.5, k: 50, minHalfSpread: 0.01, baseSize: 10_000, invBuffer: 0.1, periodSeconds: 300, lookback: 540 },
     };
