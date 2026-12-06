@@ -2,14 +2,15 @@ import { pathToFileURL } from "node:url";
 import type { ethers } from "ethers";
 import type { BenchmarkParams, VenueReading } from "@fixpoint/quant";
 import {
-  currentPeriod, encodeMessage, evmWallet, fundingSwap, fundingSwapInterface, GAS, hederaClient, loadConfig, loadEnvFiles, makeNonce, readTopic,
-  revertName, submitMessage, tsToNanos, wadToApr, type Config, type NewsMsg, type RateMsg,
+  currentPeriod, encodeMessage, evmWallet, fundingSwap, fundingSwapInterface, GAS, hederaClient, loadConfig, loadEnvFiles, makeNonce, readLatest, readTopic,
+  revertName, submitMessage, wadToApr, type Config, type RateMsg,
 } from "@fixpoint/shared";
 import { decideBenchmark, type BenchPost, type RateBody } from "./decide";
 import { applyDemo, type NewsEvent } from "./demo";
 import { checkJumpCap, gasLimitFor, isLowBalance, LOW_BALANCE_HBAR } from "./chain";
 import { runKeeper, type KeeperChain, type KeeperCursor } from "./keeper";
 import { log as defaultLog } from "./log";
+import { makeNewsReader } from "./news";
 import { fetchAll } from "./venues";
 import { timedFetch } from "./venues/http";
 
@@ -122,7 +123,6 @@ export function dryRunIo(log: Deps["log"]): Pick<Deps, "submitRate" | "postRate"
 
 /** tx.wait(confirms, timeout): a hung receipt must not stall the loop; the next tick resyncs from the chain. */
 const TX_WAIT_MS = 60_000;
-const MAX_NEWS_TTL_S = 3600; // NewsMsgSchema caps ttlS at 3600
 
 function benchmarkParams(cfg: Config<"benchmark">): BenchmarkParams {
   return { venueStaleSeconds: cfg.VENUE_STALE_SECONDS, minVenues: cfg.MIN_VENUES, outlierMad: cfg.OUTLIER_MAD, madFloorApr: cfg.MAD_FLOOR_APR, maxJumpApr: cfg.MAX_JUMP_APR, jumpConfirmTolApr: cfg.JUMP_CONFIRM_TOL_APR };
@@ -186,8 +186,6 @@ async function main() {
   const cfg = loadConfig("benchmark");
   const mirrorFetch = timedFetch(10_000);
 
-  let newsCursor: bigint | undefined;
-  let news: NewsEvent[] = [];
   const now = () => Math.floor(Date.now() / 1000);
   const common = {
     now,
@@ -195,15 +193,10 @@ async function main() {
     demoMode: cfg.DEMO_MODE,
     params: benchmarkParams(cfg),
     fetchReadings: (nowS: number) => fetchAll(cfg.VENUES, nowS),
-    readNews: async () => {
-      const entries = await readTopic(cfg.MIRROR_URL, cfg.TOPIC_NEWS, { afterSeq: newsCursor, fetchFn: mirrorFetch });
-      for (const e of entries) {
-        newsCursor = e.seq;
-        if (e.msg?.kind === "NEWS") news.push({ atS: Number(tsToNanos(e.consensusTs) / 1_000_000_000n), msg: e.msg as NewsMsg });
-      }
-      news = news.filter((e) => e.atS + MAX_NEWS_TTL_S > now()); // expired events can never matter again
-      return news;
-    },
+    readNews: makeNewsReader({
+      latest: (n) => readLatest(cfg.MIRROR_URL, cfg.TOPIC_NEWS, n, mirrorFetch),
+      after: (seq) => readTopic(cfg.MIRROR_URL, cfg.TOPIC_NEWS, { afterSeq: seq, fetchFn: mirrorFetch }),
+    }, now, defaultLog),
     log: defaultLog,
   };
 
