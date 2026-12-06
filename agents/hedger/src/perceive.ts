@@ -1,4 +1,3 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import type { HedgerPerceptionRaw } from "@fixpoint/quant";
 import { askStructured, HedgerPerceptionSchema } from "@fixpoint/shared";
 
@@ -18,7 +17,7 @@ export function buildHedgerInput(f: { recentRates: number[]; K: number | null; c
 }
 
 /** Never throws (askStructured catches everything). raw = null means the caller keeps the base limit (rule 3). */
-export async function perceiveHedger(input: string, o: { client?: Anthropic; model: string; timeoutMs: number }): Promise<{ raw: HedgerPerceptionRaw | null; error: string | null }> {
-  const r = await askStructured({ client: o.client, model: o.model, system: HEDGER_SYSTEM, user: input, schema: HedgerPerceptionSchema, timeoutMs: o.timeoutMs });
+export async function perceiveHedger(input: string, o: { fetchImpl?: typeof fetch; apiKey?: string; model: string; timeoutMs: number }): Promise<{ raw: HedgerPerceptionRaw | null; error: string | null }> {
+  const r = await askStructured({ fetchImpl: o.fetchImpl, apiKey: o.apiKey, model: o.model, system: HEDGER_SYSTEM, user: input, schema: HedgerPerceptionSchema, timeoutMs: o.timeoutMs });
   return r.ok ? { raw: r.value, error: null } : { raw: null, error: r.error };
 }

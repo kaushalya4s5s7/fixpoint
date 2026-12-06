@@ -129,7 +129,7 @@ Each tick:
 4. Policy check (code): inventory and DV01 after a worst-case fill must stay within the on-chain caps minus a buffer. Otherwise quote only the side that reduces inventory.
 5. Write the DECISION message (inputs hash, theo, A–S outputs, LLM output, policy result, the quote). Then sign the quote and publish it to QUOTES with `decisionSeq`.
 6. If `pause`, publish a pause decision and call `setPaused(true)`. Unpause only once the quant core and a fresh rate allow it, after `minPauseSeconds`.
-- Model: Claude (latest Sonnet-class) via the Anthropic SDK. Load the `claude-api` skill when building.
+- Model: Gemini `gemini-3.5-flash-lite` via the REST API with plain `fetch` (D20, amended).
 
 ### 5.6 `agents/hedger`
 Represents a carry trader with `CARRY_NOTIONAL` of off-chain HBAR basis exposure (it receives floating funding).

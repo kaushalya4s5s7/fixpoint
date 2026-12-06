@@ -7,7 +7,7 @@ const quote = { mm: "0x" + "aa".repeat(20), side: 0 as const, fixedAprWad: 8n * 
 const base = (over: Partial<HedgeState> = {}): HedgeState => ({
   history: hist, period: 100, fresh: true, best: { quote, sig: "0x" + "11".repeat(65), quoteSeq: 3n, decisionSeq: 2 },
   carryNotional: 100_000, alreadyHedged: 0, liveSwaps: 0, mmPaused: false, cvarLimitBase: 0, paths: 500, seed: 7, block: 4, lookback: 540,
-  minTrade: 1_000, largeThreshold: 50_000, largeAllowance: 0, model: "claude-sonnet-5-5", hedgerAddress: "0x" + "bb".repeat(20), ...over,
+  minTrade: 1_000, largeThreshold: 50_000, largeAllowance: 0, model: "gemini-3.5-flash-lite", hedgerAddress: "0x" + "bb".repeat(20), ...over,
 });
 const calm = { regime: "calm" as const, cvarLimit: 0, reason: "ok" };
 const strict = { ...calm, cvarLimit: -0.07 }; // force a full hedge

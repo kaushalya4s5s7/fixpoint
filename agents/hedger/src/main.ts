@@ -131,7 +131,7 @@ async function main() {
       };
       return buildHedgeState({ rates: rateCache, quotes, chain, cfg, seed, nowS, domain, hedgerAddress: wallet.address });
     },
-    perceive: (input) => perceiveHedger(input, { model: cfg.LLM_MODEL, timeoutMs: cfg.LLM_TIMEOUT_MS }),
+    perceive: (input) => perceiveHedger(input, { apiKey: cfg.GEMINI_API_KEY, model: cfg.LLM_MODEL, timeoutMs: cfg.LLM_TIMEOUT_MS }),
     decide: decideHedge,
     submitDecision: makeSubmitDecision((msg) => submitMessage(client, cfg.TOPIC_DECISIONS, msg)),
     open: makeOpen(

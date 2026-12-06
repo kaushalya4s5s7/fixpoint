@@ -34,7 +34,7 @@ const Base = z.object({
   DEMO_MODE: bool,
 });
 
-const Llm = { ANTHROPIC_API_KEY: z.string().optional(), LLM_MODEL: z.string().default("claude-sonnet-5-5"), LLM_TIMEOUT_MS: posInt(8000) };
+const Llm = { GEMINI_API_KEY: z.string().optional(), LLM_MODEL: z.string().default("gemini-3.5-flash-lite"), LLM_TIMEOUT_MS: posInt(8000) };
 const History = { HISTORY_LOOKBACK: posInt(540), SEED_HISTORY_FILE: z.string().default("replay/data/seed-history.json") };
 
 const Schemas = {
