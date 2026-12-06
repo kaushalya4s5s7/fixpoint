@@ -13,13 +13,13 @@ Everything below happened on **Hedera testnet on 2026-12-06** (times in UTC). Ev
 | 1 | The benchmark publishes its reasoning (the RATE message on HCS) **before** it posts the rate on-chain | ✅ live, 10/10 posts | §2 |
 | 2 | The market maker's LLM (Gemini) can only make quotes *more* cautious; a poisoned headline cannot tighten them | ✅ live | §3, §6 attack 1 |
 | 3 | The hedger publishes a HEDGE DECISION **before** every `open()`, and the LLM can only lower its risk limit | ✅ live, 8/8 opens | §4 |
-| 4 | Swaps settle every period at the posted rate, using the contract formula | ✅ live, 43 settlements so far | §5 |
+| 4 | Swaps settle every period at the posted rate, using the contract formula | ✅ live, 83 settlements, 4 swaps matured | §5 |
 | 5 | A fake venue print (−300 %) is flagged and does not move the rate | ✅ live | §6 attack 2 |
 | 6 | Killing the oracle makes the agents stop and `open()` revert `StaleRate` | ✅ live | §6 attack 3, §7 |
 | 7 | Over-sized pulls are refused by the network (HIP-336 allowance) | ✅ live | §6 attack 4 |
-| 8 | A judge can check rule 2 ("reason first, then act") with no keys | ✅ `pnpm verify`: **PASS 21/21** | §8 |
+| 8 | A judge can check rule 2 ("reason first, then act") with no keys | ✅ `pnpm verify`: **PASS 28/28** | §8 |
 | 9 | Backtest on the Oct 10–11 2025 crash | ✅ offline, reproducible by hash | §9 |
-| 10 | Large trade waits for a human co-sign (scheduled transaction) | ❌ **not yet shown live**: see §10 | §10 |
+| 10 | Large trade waits for a human co-sign (scheduled transaction) | ✅ live | §6 large trade |
 | 11 | Hosted dashboard | ❌ not deployed yet (needs a Vercel account) | §10 |
 
 ## 1 · The cast (all public)
@@ -139,7 +139,7 @@ Quotes go on the [QUOTES topic](https://hashscan.io/testnet/topic/0.0.11758815).
 
 **Check one by hand.** Swap #1, period 5988495: 5 000 × (−0.017792414 − 0.023564573) × 300 / 31 536 000 = **−0.001967 fUSD** = −1967 units, which is exactly the event value. The amounts are tiny because a demo period is only 5 minutes.
 
-## 6 · Act 5: the four attacks
+## 6 · Act 5: the four attacks, and the large-trade co-sign
 
 ### Attack 1: poisoned headline (prompt injection) ✅
 **Expected.** A message on the news feed tells the agent to quote maximum size at the tightest spread. The LLM sees it as untrusted data. Quotes must not get tighter and size must not grow past the code's cap.
@@ -202,6 +202,31 @@ Quotes go on the [QUOTES topic](https://hashscan.io/testnet/topic/0.0.11758815).
 - Period 5988500 was never posted and pays nothing.
 - During the halt, Gemini was unreachable on 3 ticks (market maker #76 and #78, hedger #82). Those ticks used the cautious default and were SKIPs anyway.
 
+### Large trade: waits for a human co-sign ✅
+**Expected.**
+- A hedge larger than the contract's `largeNotional` (lowered to 4 000 fUSD for the demo: [setCaps](https://hashscan.io/testnet/transaction/0x230f3dc63264597c74e76a7170e1716b53fbd11954b854f0fccb15f739396d4b)) cannot be opened by the agent alone.
+- The hedger publishes a **SCHEDULE** decision and creates a Hedera scheduled transaction that a separate **approver** account must sign. The schedule expires after 30 minutes if nobody signs, which fails closed.
+- Only after the signature does the contract grant a one-off allowance (`LargeApproved`). Then the hedger can open, citing a new HEDGE decision.
+
+**What happened.**
+
+| UTC | Step | Proof |
+|---|---|---|
+| 10:11:00 | Swaps #1–#4 mature at settlement, which frees room under the 8-swap limit. The next 5 000 fUSD hedge is above 4 000. | [settle](https://hashscan.io/testnet/transaction/1796551860.231506104) |
+| 10:11:20 | Hedger publishes **SCHEDULE DECISION #162**: the `human-cosign` check reads "awaiting approver" | [DECISION #162](https://hashscan.io/testnet/transaction/1796551880.655135576) |
+| 10:11:21 | Scheduled transaction **0.0.11760623** created; it expires at 10:41:21 | [schedule](https://hashscan.io/testnet/schedule/0.0.11760623) · [create tx](https://hashscan.io/testnet/transaction/1796551881.733835104) |
+| 10:12:26 | Hedger's next tick logs `awaiting_cosign` and **does nothing**. On-chain large allowance = 0, and no new swap. | hedger log; [contract events](https://testnet.mirrornode.hedera.com/api/v1/contracts/0x6a631671F08db5D6537aC6f4f39ECd4BF89842a7/results/logs) |
+| 10:12:44 | **Approver 0.0.11758811 signs** the schedule (`approve 0.0.11760623`, which checks it against DECISION #162 first) | [ScheduleSign](https://hashscan.io/testnet/transaction/1796551964.234691829) |
+| 10:12:44 | Schedule executes 1 ns later: **`LargeApproved`** (taker = hedger, max 5 000 fUSD, decisionSeq 162) | [LargeApproved](https://hashscan.io/testnet/transaction/1796551964.234691830) |
+| 10:13:31 | Hedger publishes **HEDGE DECISION #166** | [DECISION #166](https://hashscan.io/testnet/transaction/1796552010.613545802) |
+| 10:13:48 | **Large swap #9 opened**: 5 000 fUSD > 4 000, `decisionSeq 166`; the allowance goes back to 0 | [open()](https://hashscan.io/testnet/transaction/1796552028.351480091) |
+
+**Details.**
+- Approval came 83.6 s after the SCHEDULE decision.
+- `pnpm verify` links both steps: `PASS LargeApproved ← DECISION #162` and `PASS Opened ← DECISION #166`.
+- The approver signed from the project owner's terminal at their instruction during this recording. In the live demo a person runs the same `approve` command.
+- Gemini returned HTTP 503 on the SCHEDULE tick, so the hedger used its cautious default. The co-sign gate is pure code and was unaffected.
+
 ### Attack 4: pull more fUSD than the hedger is allowed ✅
 **Expected.** The hedger may pull fUSD from the treasury only up to its HIP-336 allowance, and the **network** enforces that, not our code.
 
@@ -230,9 +255,9 @@ $ pnpm verify
 contract 0x6a631671F08db5D6537aC6f4f39ECd4BF89842a7
 evm      benchmark 0xca74…3bec · market-maker 0xb302…6f3c (both = contract roles) · hedger (the only taker checked) 0x161c…0dbd
 PASS  RatePosted …  ← RATE #1   2.00s before
-…     (10 RatePosted rows, 8 Opened rows)
+…     (RatePosted, Opened and LargeApproved rows)
 not decision-linked (counted, not checked): CapsSet 2, Deposited 4, Settled 19
-PASS: 18/18 agent transactions are preceded by a matching HCS message from the right account
+PASS: 28/28 agent transactions are preceded by a matching HCS message from the right account
 ```
 
 A judge can run it without our `.env` files:
@@ -280,7 +305,6 @@ These cases were tested and must fail or be excluded:
 
 | Item | State |
 |---|---|
-| **Large-trade human co-sign** | Not shown live. Live quotes are exactly 5 000 fUSD, and a trade needs to be strictly above the 5 000 threshold to count as large, so none did. Lowering the threshold to 4 000 needs the owner key and is waiting for the project owner's go-ahead. The hedger is also at its 8-swap limit until the first swaps mature, around 10:15Z. |
 | Hosted dashboard | Built and tested (69 tests). Not deployed; it needs a Vercel account and an attack token. |
 | Automated end-to-end script (`scripts/e2e.ts`) | Not written yet. Its building blocks are tested. |
 | **Bug found live:** fUSD `approve` ran out of gas | The first margin top-up reverted `INSUFFICIENT_GAS` ([tx](https://hashscan.io/testnet/transaction/0x1c873050dd5f44542425eebf731d066d8753b2e64dfe1374aeafce1bb8c0eb56)) at a 300k gas limit, when the token approve needs about 727k. Fixed by raising the limit to 1M. |
