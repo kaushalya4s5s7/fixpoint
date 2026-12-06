@@ -1,0 +1,137 @@
+import { aprToWad, tsToNanos, type ContractEvent, type DecisionMsg, type QuoteMsg, type RateMsg, type TopicEntry } from "@fixpoint/shared";
+
+/**
+ * The pure half of `pnpm verify`: join each decision-linked FundingSwap event to the HCS message that justified it.
+ *
+ * Identity comes from the consensus payer, never from the message body: the DECISIONS submit key is a 1-of-2 KeyList
+ * (MM or hedger), so either key could post a message claiming the other agent. So every linked message must be paid
+ * by the account of the agent it claims to be (RATE: benchmark; MM DECISION and QUOTE: MM; hedger DECISION: hedger).
+ */
+export interface VerifyInput {
+  events: ContractEvent[];
+  rates: Map<bigint, TopicEntry>;
+  decisions: Map<bigint, TopicEntry>;
+  quotes: Map<bigint, TopicEntry>;
+  /** Hedera account ids (0.0.N) that must have paid for each agent's messages. */
+  payers: { benchmark: string; mm: string; hedger: string };
+  /** If set, Opened by any other taker is skipped (takers are permissionless, D19). */
+  hedger?: string;
+}
+export type RowStatus = "pass" | "fail" | "unverified";
+export interface Row { event: string; ts: string; txHash: string; hcs: string; status: RowStatus; ok: boolean; leadNs: bigint | null; notes: string[] }
+export interface VerifyResult {
+  /** True only if no row fails and at least one row passes (an empty or owner-only contract cannot PASS). */
+  ok: boolean;
+  rows: Row[];
+  skipped: number;
+  /** Events that carry no decision link (Deposited, Settled, Matured, Liquidated, NonceCancelled, CapsSet, …), counted. */
+  unlinked: Record<string, number>;
+}
+
+const CHECKED = new Set(["RatePosted", "Opened", "PausedSet", "LargeApproved"]);
+const big = (x: unknown) => BigInt(x as bigint | number | string);
+const isWhole = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x);
+
+export function verifyEvents(inp: VerifyInput): VerifyResult {
+  const rows: Row[] = [];
+  const unlinked: Record<string, number> = {};
+  const used = new Set<bigint>(); // each DECISION justifies at most one transaction
+  let skipped = 0;
+
+  const payerOf = (agent: "benchmark" | "market-maker" | "hedger") =>
+    agent === "benchmark" ? inp.payers.benchmark : agent === "market-maker" ? inp.payers.mm : inp.payers.hedger;
+
+  for (const ev of inp.events) {
+    if (!CHECKED.has(ev.name)) { unlinked[ev.name] = (unlinked[ev.name] ?? 0) + 1; continue; }
+    const a = ev.args;
+    if (ev.name === "Opened" && inp.hedger && String(a.taker).toLowerCase() !== inp.hedger.toLowerCase()) { skipped++; continue; }
+    const push = (hcs: string, status: RowStatus, leadNs: bigint | null, notes: string[]) =>
+      rows.push({ event: ev.name, ts: ev.timestamp, txHash: ev.txHash, hcs, status, ok: status !== "fail", leadNs, notes });
+
+    // setPaused by the owner may carry decisionSeq 0 (the contract refuses 0 only from the MM). Outside the verified set.
+    if (ev.name === "PausedSet" && big(a.decisionSeq) === 0n) { push("unverified (owner)", "unverified", null, [`owner pause by ${String(a.by)}, no decision link`]); continue; }
+
+    const notes: string[] = [];
+    let lead: bigint | null = null;
+    const before = (label: string, earlier: string, later: string) => {
+      const d = tsToNanos(later) - tsToNanos(earlier);
+      if (d <= 0n) notes.push(`${label} not before its tx`);
+      return d;
+    };
+    const precedes = (label: string, earlier: string, later: string) => {
+      if (tsToNanos(earlier) >= tsToNanos(later)) notes.push(label);
+    };
+    const paidBy = (label: string, e: TopicEntry, agent: "benchmark" | "market-maker" | "hedger") => {
+      if (e.payer !== payerOf(agent)) notes.push(`${label} paid by ${e.payer}, not the ${agent} account ${payerOf(agent)}`);
+    };
+    let hcs: string;
+
+    if (ev.name === "RatePosted") {
+      const seq = big(a.hcsSeq);
+      hcs = `RATE #${seq}`;
+      const e = inp.rates.get(seq);
+      const m = e?.msg as RateMsg | undefined;
+      if (!e || m?.kind !== "RATE") notes.push(`${hcs} missing`);
+      else {
+        lead = before(hcs, e.consensusTs, ev.timestamp);
+        paidBy(hcs, e, "benchmark");
+        if (m.period !== Number(a.period)) notes.push(`period ${a.period} != RATE period ${m.period}`);
+        if (m.aprBenchmark === null || aprToWad(m.aprBenchmark) !== big(a.aprWad)) notes.push("posted rate != RATE message");
+        if (a.jumpConfirmed === true && m.status !== "JUMP_CONFIRMED") notes.push(`jump post but RATE status ${m.status}`);
+        if (a.jumpConfirmed !== true && m.status !== "OK") notes.push(`RATE status ${m.status} does not allow a plain post`);
+      }
+    } else {
+      const seq = big(a.decisionSeq);
+      hcs = `DECISION #${seq}`;
+      const want: ["market-maker" | "hedger", string] =
+        ev.name === "Opened" ? ["hedger", "HEDGE"] : ev.name === "LargeApproved" ? ["hedger", "SCHEDULE"] : ["market-maker", a.paused ? "PAUSE" : "UNPAUSE"];
+      const e = inp.decisions.get(seq);
+      const d = e?.msg as DecisionMsg | undefined;
+      if (seq === 0n) notes.push("decisionSeq 0");
+      else if (used.has(seq)) notes.push(`${hcs} already used by an earlier tx`);
+      used.add(seq);
+      if (!e || d?.kind !== "DECISION") notes.push(`${hcs} missing`);
+      else {
+        lead = before(hcs, e.consensusTs, ev.timestamp);
+        paidBy(hcs, e, want[0]);
+        if (d.agent !== want[0] || d.decision !== want[1]) notes.push(`DECISION is ${d.agent} ${d.decision}, expected ${want.join(" ")}`);
+        const units = ev.name === "Opened" ? big(a.notional) : ev.name === "LargeApproved" ? big(a.maxNotional) : null;
+        if (units !== null && !isWhole(d.action.notional)) notes.push("DECISION lacks action.notional");
+        else if (units !== null && BigInt(d.action.notional as number) * 1_000_000n !== units) notes.push("notional differs from DECISION");
+        if (ev.name === "LargeApproved" || typeof d.action.taker === "string") {
+          if (typeof d.action.taker !== "string") notes.push("DECISION lacks action.taker");
+          else if (d.action.taker.toLowerCase() !== String(a.taker).toLowerCase()) notes.push("taker differs from DECISION");
+        }
+        if (ev.name === "Opened") {
+          const qSeq = d.action.quoteSeq;
+          if (!isWhole(qSeq)) notes.push("DECISION lacks action.quoteSeq");
+          else {
+            const qLabel = `QUOTE #${qSeq}`;
+            const qe = inp.quotes.get(BigInt(qSeq));
+            const q = qe?.msg as QuoteMsg | undefined;
+            if (!qe || q?.kind !== "QUOTE") notes.push(`${qLabel} missing`);
+            else {
+              paidBy(qLabel, qe, "market-maker");
+              if (q.quote.fixedAprWad !== big(a.fixedAprWad).toString()) notes.push(`rate differs from ${qLabel}`);
+              if (q.quote.side !== Number(a.takerSide)) notes.push(`side differs from ${qLabel}`);
+              if (q.quote.mm.toLowerCase() !== String(a.mm).toLowerCase() || q.quote.startPeriod !== Number(a.startPeriod) || q.quote.tenorPeriods !== Number(a.tenorPeriods))
+                notes.push(`terms differ from ${qLabel}`);
+              precedes(`${qLabel} not before ${hcs}`, qe.consensusTs, e.consensusTs);
+              const mLabel = `DECISION #${q.decisionSeq}`;
+              const me = inp.decisions.get(BigInt(q.decisionSeq));
+              const md = me?.msg as DecisionMsg | undefined;
+              if (!me || md?.kind !== "DECISION" || md.agent !== "market-maker" || md.decision !== "QUOTE") notes.push(`QUOTE's ${mLabel} is not an MM QUOTE`);
+              else {
+                paidBy(mLabel, me, "market-maker");
+                precedes(`MM ${mLabel} not before ${qLabel}`, me.consensusTs, qe.consensusTs);
+              }
+            }
+          }
+        }
+      }
+    }
+    push(hcs, notes.length === 0 ? "pass" : "fail", lead, notes);
+  }
+  const ok = rows.some((r) => r.status === "pass") && rows.every((r) => r.status !== "fail");
+  return { ok, rows, skipped, unlinked };
+}
