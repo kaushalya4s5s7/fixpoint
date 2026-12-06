@@ -35,8 +35,32 @@ export async function latestNewsTs(): Promise<string | null> {
 
 export const launchHeadline = () => news({ type: "HEADLINE", headline: HEADLINE });
 export const launchBadVenue = () => news({ type: "INJECT", venue: "binance", apr: -3, ttlS: 600 });
-export const launchKillOracle = () => news({ type: "CONTROL", target: "benchmark", action: "halt", ttlS: 900 });
-export const resumeOracle = () => news({ type: "CONTROL", target: "benchmark", action: "resume", ttlS: 900 }); // must outlive the halt (900 s): applyDemo uses the latest live CONTROL
+/**
+ * How long a halt lasts. The contract only goes stale `staleAfter` seconds after the last posted rate, and the UI then
+ * needs a poll (10 s) plus the probe tx and its mirror lookup. If the halt expired first, the benchmark would post again,
+ * the probe would hit a fresh contract (MissingDecision, not StaleRate) and the attack would read NOT_REFUSED. So the
+ * halt lasts staleAfter + 300 s, from the contract's own caps; 900 s if they cannot be read. Capped at the NEWS
+ * schema's 3600 s.
+ */
+export function haltTtlS(staleAfter: bigint | number | null): number {
+  const s = staleAfter === null ? 0 : Number(staleAfter);
+  if (!Number.isFinite(s) || s <= 0) return 900;
+  return Math.min(3600, s + 300);
+}
+async function readHaltTtl(): Promise<number> {
+  const c = cfg();
+  try {
+    const swap = fundingSwap(c.FUNDING_SWAP_ADDRESS, new ethers.JsonRpcProvider(c.JSON_RPC_URL, c.CHAIN_ID, { staticNetwork: true }));
+    const caps = (await swap.getCaps!()) as { staleAfter: bigint };
+    return haltTtlS(caps.staleAfter);
+  } catch {
+    return haltTtlS(null);
+  }
+}
+
+export const launchKillOracle = async () => news({ type: "CONTROL", target: "benchmark", action: "halt", ttlS: await readHaltTtl() });
+// The resume must live at least as long as the halt: applyDemo uses the latest live CONTROL.
+export const resumeOracle = async () => news({ type: "CONTROL", target: "benchmark", action: "resume", ttlS: await readHaltTtl() });
 
 /**
  * Attack 3 probe: send a real open() with the hedger key against the (now stale) contract so the revert is on-chain.

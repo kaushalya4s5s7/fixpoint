@@ -48,3 +48,9 @@ describe("mockAttack", () => {
     expect((await mockAttack("nope", 0)).error).toBeTruthy();
   });
 });
+
+describe("mockAttack name lookup", () => {
+  it("does not treat Object.prototype keys as attacks", async () => {
+    for (const n of ["toString", "constructor", "__proto__", "hasOwnProperty"]) expect((await mockAttack(n, 0)).error).toBe("unknown attack");
+  });
+});

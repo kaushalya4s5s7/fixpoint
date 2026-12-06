@@ -24,3 +24,14 @@ describe("replay view model", () => {
     expect(file.hash).toMatch(/^MOCK/);
   });
 });
+
+describe("isReplayFile", () => {
+  it("accepts the replay shape and rejects anything else", async () => {
+    const { isReplayFile } = await import("@/lib/replay");
+    expect(isReplayFile(mockReplay())).toBe(true);
+    for (const bad of [null, [], {}, { ...mockReplay(), periods: "x" }, { ...mockReplay(), summary: {} }, { ...mockReplay(), hash: 1 },
+      { ...mockReplay(), periods: [{ ts: 1 }] }, { ...mockReplay(), meta: { ...mockReplay().meta, venues: "binance" } }]) {
+      expect(isReplayFile(bad)).toBe(false);
+    }
+  });
+});

@@ -50,3 +50,19 @@ export function regimeChanges(rows: readonly ReplayRow[]): { t: string; regime: 
   }
   return out;
 }
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isNum = (x: unknown) => typeof x === "number" && Number.isFinite(x);
+const isSide = (x: unknown) => isObj(x) && isNum(x.pnl) && isNum(x.inv);
+const isSummarySide = (x: unknown) => isObj(x) && isNum(x.pnl) && isNum(x.maxDrawdown);
+
+/** Minimal shape check before the replay tab trusts a parsed results file (the fields the charts and tiles read). */
+export function isReplayFile(x: unknown): x is ReplayFile {
+  if (!isObj(x) || typeof x.hash !== "string" || !isObj(x.meta) || !isObj(x.summary) || !Array.isArray(x.periods)) return false;
+  const m = x.meta, s = x.summary;
+  if (typeof m.windowStart !== "string" || typeof m.windowEnd !== "string" || !isNum(m.periodSeconds) || !isNum(m.nPeriods)
+    || !Array.isArray(m.venues) || !m.venues.every((v) => typeof v === "string")) return false;
+  if (!isSummarySide(s.passive) || !isSummarySide(s.agent) || !isNum(s.agentMinusPassive)) return false;
+  return x.periods.every((p) => isObj(p) && isNum(p.ts) && (p.apr === null || isNum(p.apr)) && isSide(p.passive) && isSide(p.agent)
+    && isObj(p.agent) && typeof p.agent.decision === "string" && (p.agent.regime === null || typeof p.agent.regime === "string"));
+}

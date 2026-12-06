@@ -147,8 +147,8 @@ const MOCK_DETAIL: Record<string, string> = {
 
 /** A refused outcome after `delayMs` (3 s in the UI). The MOCK: prefix keeps it from being mistaken for real evidence. */
 export async function mockAttack(name: string, delayMs = 3000): Promise<{ outcome?: AttackOutcome; error?: string }> {
-  const detail = MOCK_DETAIL[name];
-  if (!detail) return { error: "unknown attack" };
+  if (!Object.hasOwn(MOCK_DETAIL, name)) return { error: "unknown attack" }; // not "toString" & co. from the prototype
+  const detail = MOCK_DETAIL[name]!;
   if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
   return { outcome: { status: "refused", detail, links: [topicMsgLink(MOCK_MIRROR, TOPIC, 0)] } };
 }
