@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { pauseRuns, regimeChanges, type ReplayFile, type ReplayRow } from "@/lib/replay";
+import { alwaysWideTiles, pauseRuns, regimeChanges, type ReplayFile, type ReplayRow } from "@/lib/replay";
 import { fusd } from "./format";
 
 type Meta = ReplayFile["meta"] & { hash: string; tapeModel: string | null };
@@ -25,6 +25,7 @@ export function ReplayCharts({ rows, summary, meta, mock }: { rows: ReplayRow[];
   const pauses = pauseRuns(shown);
   const regimes = regimeChanges(shown);
   const at = shown.at(-1);
+  const wide = alwaysWideTiles(summary);
 
   return (
     <main className="mx-auto flex max-w-[1500px] flex-col gap-4 p-4 sm:p-6">
@@ -41,9 +42,17 @@ export function ReplayCharts({ rows, summary, meta, mock }: { rows: ReplayRow[];
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Tile label="Passive PnL" swatch={PASSIVE}>{fusd(summary.passive.pnl)}</Tile>
         <Tile label="Fixpoint PnL" swatch={AGENT}>{fusd(summary.agent.pnl)}</Tile>
-        <Tile label="Fixpoint minus passive">{summary.agentMinusPassive >= 0 ? "+" : ""}{fusd(summary.agentMinusPassive)}</Tile>
+        <Tile label="Fixpoint minus passive" note="Mostly spread width: noise takers here trade at any spread, so widening is nearly free.">
+          {summary.agentMinusPassive >= 0 ? "+" : ""}{fusd(summary.agentMinusPassive)}
+        </Tile>
         <Tile label="Passive max drawdown" swatch={PASSIVE}>{fusd(summary.passive.maxDrawdown)}</Tile>
         <Tile label="Fixpoint max drawdown" swatch={AGENT}>{fusd(summary.agent.maxDrawdown)}</Tile>
+        {wide && (
+          <>
+            <Tile label="LLM timing vs always-wide">{wide.timing === null ? "n/a" : `${wide.timing >= 0 ? "+" : ""}${fusd(wide.timing)}`}</Tile>
+            <Tile label="Always-wide max drawdown (×2.5 spread, ×0.5 size, no LLM)">{fusd(wide.wideMaxDrawdown)}</Tile>
+          </>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3 rounded-md border border-rule bg-panel p-3">
@@ -107,13 +116,14 @@ export function ReplayCharts({ rows, summary, meta, mock }: { rows: ReplayRow[];
   );
 }
 
-function Tile({ label, swatch, children }: { label: string; swatch?: string; children: ReactNode }) {
+function Tile({ label, swatch, note, children }: { label: string; swatch?: string; note?: string; children: ReactNode }) {
   return (
     <div className="rounded-md border border-rule bg-panel p-3">
       <div className="flex items-center gap-2 text-xs text-muted">
         {swatch && <span className="h-2 w-3 rounded-sm" style={{ background: swatch }} aria-hidden="true" />}{label}
       </div>
       <div className="num mt-1 text-lg">{children}</div>
+      {note && <p className="mt-1 text-xs text-muted">{note}</p>}
     </div>
   );
 }

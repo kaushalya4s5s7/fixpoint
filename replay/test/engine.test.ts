@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { MmPerceptionRaw } from "@fixpoint/quant";
 import { sha256Hex } from "@fixpoint/shared";
 import { runReplay } from "../src/engine";
-import { mockCalmPerceiver, TAPE_PROMPT_HASH, tapePerceiver, TapeMismatchError, type Tape } from "../src/tape";
+import { alwaysWidePerceiver, mockCalmPerceiver, TAPE_PROMPT_HASH, tapePerceiver, TapeMismatchError, type Tape } from "../src/tape";
 import type { ReplayConfig, VenueSeries } from "../src/types";
 
 const H = 28_800;
@@ -86,6 +86,13 @@ describe("runReplay", () => {
     // The same numbers whatever else runs alongside: the old-rule passive has its own taker stream.
     expect(quantOnly.summary.decomposition.passiveNoPostNoTradePnl).toBe(d.passiveNoPostNoTradePnl);
     expect(quantOnly.summary.decomposition.passiveIsFreshPnl).toBe(d.passiveIsFreshPnl);
+    // The always-wide book (constant ×2.5 spread, ×0.5 size): what the agent makes by widening all the time, no LLM timing.
+    const wide = await runReplay({ venues: gap, headlines: [], cfg: CFG }, alwaysWidePerceiver);
+    expect(d.agentAlwaysWidePnl).toBe(wide.summary.agent.pnl);
+    expect(d.agentAlwaysWideMaxDrawdown).toBe(wide.summary.agent.maxDrawdown);
+    expect(d.llmTimingOverAlwaysWide).toBeCloseTo(d.agentTapePnl! - d.agentAlwaysWidePnl, 6);
+    expect(quantOnly.summary.decomposition.agentAlwaysWidePnl).toBe(d.agentAlwaysWidePnl); // own stream: same in every run
+    expect(quantOnly.summary.decomposition.llmTimingOverAlwaysWide).toBeNull();
     // No LLM (null): the agent is the quant-only run and the tape line stays empty.
     expect(quantOnly.summary.decomposition).toMatchObject({ agentQuantOnlyPnl: quantOnly.summary.agent.pnl, agentTapePnl: null, llmContribution: null });
     // An always-calm "LLM" adds nothing over the quant core.

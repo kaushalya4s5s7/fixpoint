@@ -39,3 +39,9 @@ export function tapePerceiver(tape: Tape, o: { allowMissing: boolean; model: str
  * widening or pause). The engine uses it for the quant-only line of the decomposition (D30) and for `pnpm replay -- --mock`.
  */
 export const mockCalmPerceiver: Perceiver = async () => ({ regime: "calm", spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "mock perceiver: no LLM" });
+
+/**
+ * The always-wide perceiver: constant "stressed", spread ×2.5, size ×0.5, never pause. The engine runs it as a fifth book to
+ * separate the LLM's timing from plain spread width (D30). ×2.5/×0.5 is the recorded tape's most common answer (28 of 42), not tuned.
+ */
+export const alwaysWidePerceiver: Perceiver = async () => ({ regime: "stressed", spreadMultiplier: 2.5, sizeMultiplier: 0.5, pause: false, reason: "always wide: no LLM" });

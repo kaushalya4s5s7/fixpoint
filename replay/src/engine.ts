@@ -5,7 +5,7 @@ import { Book } from "./book";
 import { passiveQuotes } from "./passive";
 import { buildBenchmarkSeries, makeGrid } from "./series";
 import { drawTakers, takerChoice } from "./takers";
-import { mockCalmPerceiver, type Perceiver } from "./tape";
+import { alwaysWidePerceiver, mockCalmPerceiver, type Perceiver } from "./tape";
 import type { Headline, ReplayConfig, VenueSeries } from "./types";
 
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
@@ -34,12 +34,16 @@ export interface MmSummary { pnl: number; maxDrawdown: number; fills: number; vo
  * - failClosedCost = passive(isFresh) − passive(no post, no trade): what the fail-closed rule (rule 3) costs, measured on the passive.
  * - quantSkewSigma = quant-only − passive(no post, no trade): A–S skew, caps and the σ path, with the same freshness rule on both.
  * - llmContribution = tape − quant-only.
+ * - agentAlwaysWide*: the agent with a constant ×2.5 spread / ×0.5 size perceiver (no LLM; the tape's most common answer, not
+ *   tuned), on its own taker stream. llmTimingOverAlwaysWide = tape − always-wide: what the LLM's timing adds over widening all
+ *   the time. Most of llmContribution is spread width, which price-insensitive noise takers make nearly free (README "Result").
  * So agent − passive(isFresh) = quantSkewSigma + llmContribution − failClosedCost. With no LLM perceiver (mock run) the tape line
  * and llmContribution are null (and agent = quant-only).
  */
 export interface Decomposition {
   passiveIsFreshPnl: number; passiveNoPostNoTradePnl: number; failClosedCost: number; quantSkewSigma: number;
   agentQuantOnlyPnl: number; agentTapePnl: number | null; llmContribution: number | null;
+  agentAlwaysWidePnl: number; agentAlwaysWideMaxDrawdown: number; llmTimingOverAlwaysWide: number | null;
 }
 export interface ReplayResult {
   meta: { windowStart: string; windowEnd: string; periodSeconds: number; nPeriods: number; venues: string[]; dataHash: string; cfg: ReplayConfig };
@@ -114,7 +118,9 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
   const passiveOld = new Book(), rngPO = mulberry32(cfg.takerSeed);
   const agent = makeAgent(perceive ?? mockCalmPerceiver, cfg);
   const quantOnly = perceive === null ? null : makeAgent(mockCalmPerceiver, cfg);
-  const books = [passive, passiveOld, agent.book, ...(quantOnly ? [quantOnly.book] : [])];
+  const alwaysWide = makeAgent(alwaysWidePerceiver, cfg);
+  let widePeak = 0, wideMdd = 0; // same drawdown rule as summarize(), over the same rows
+  const books = [passive, passiveOld, agent.book, alwaysWide.book, ...(quantOnly ? [quantOnly.book] : [])];
   const history: number[] = [];
   const rows: PeriodRow[] = [];
   let lastPostS: number | null = null; // postedAt of the contract's last posted period (posts land on the grid time)
@@ -147,6 +153,7 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
     };
     const a = quoting ? await agent.step(g, history, fresh, facts) : { quotes: { receiver: null, payer: null }, info: agent.idle() };
     const qo = quoting && quantOnly ? await quantOnly.step(g, history, fresh, facts) : null;
+    const aw = quoting ? await alwaysWide.step(g, history, fresh, facts) : null;
 
     // Same taker stream against every book. Each quote fills at most once (nonce). Draw k is taker account k (a fixed population
     // of cfg.takers.perPeriod accounts), so the contract's 8-live-swaps-per-taker limit applies as it would on-chain.
@@ -170,6 +177,9 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
     fill(passiveOld, rngPO, poq);
     const af = fill(agent.book, agent.rng, a.quotes);
     if (quantOnly) fill(quantOnly.book, quantOnly.rng, qo ? qo.quotes : { receiver: null, payer: null });
+    fill(alwaysWide.book, alwaysWide.rng, aw ? aw.quotes : { receiver: null, payer: null });
+    const wp = r6(alwaysWide.book.cash);
+    widePeak = Math.max(widePeak, wp); wideMdd = Math.max(wideMdd, widePeak - wp);
 
     rows.push({
       i: g.i, ts: g.ts, apr: g.apr, status: g.status, contractFresh,
@@ -189,6 +199,8 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
     failClosedCost: r6(passive.cash - passiveOld.cash), quantSkewSigma: r6(qoCash - passiveOld.cash),
     agentQuantOnlyPnl: r6(qoCash), agentTapePnl: quantOnly ? r6(agent.book.cash) : null,
     llmContribution: quantOnly ? r6(agent.book.cash - qoCash) : null,
+    agentAlwaysWidePnl: r6(alwaysWide.book.cash), agentAlwaysWideMaxDrawdown: r6(wideMdd),
+    llmTimingOverAlwaysWide: quantOnly ? r6(agent.book.cash - alwaysWide.book.cash) : null,
   };
   const summary = { passive: summarize(passive, "passive"), agent: summarize(agent.book, "agent"), agentMinusPassive: r6(agent.book.cash - passive.cash), decomposition };
   const meta = {

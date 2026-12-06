@@ -28,8 +28,11 @@ const venues = loadVenues();
 if (venues.length < 3) { console.error(`need >= 3 venue CSVs in replay/data, found ${venues.length}`); process.exit(1); }
 
 const r = await runReplay({ venues, headlines: loadHeadlines(), cfg: mock ? { ...REPLAY_CONFIG, model: "mock-calm" } : REPLAY_CONFIG }, perceive);
-fs.mkdirSync(RESULTS_DIR, { recursive: true });
-fs.writeFileSync(path.join(RESULTS_DIR, mock ? "oct2025.mock.json" : "oct2025.json"), JSON.stringify(r) + "\n");
+// --check only compares: it never rewrites the committed results/oct2025.json (or the hash).
+if (!check) {
+  fs.mkdirSync(RESULTS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(RESULTS_DIR, mock ? "oct2025.mock.json" : "oct2025.json"), JSON.stringify(r) + "\n");
+}
 
 const fmt = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 0 });
 if (mock) console.log("MOCK PERCEIVER (always calm, no LLM): not the published result");
@@ -50,7 +53,10 @@ console.log(`  agent, quant core only                        ${fmt(d.agentQuantO
 console.log(`  agent, with the LLM tape                      ${opt(d.agentTapePnl)}`);
 console.log(`  cost of failing closed (passive fresh − passive no-post)   ${fmt(d.failClosedCost)} (counts against the agent)`);
 console.log(`  quant skew/σ (quant-only − passive no-post)                ${sgn(d.quantSkewSigma)}`);
-console.log(`  LLM (tape − quant-only)                                    ${d.llmContribution === null ? "n/a (no tape)" : sgn(d.llmContribution)}`);
+console.log(`  LLM (tape − quant-only; mostly spread width)               ${d.llmContribution === null ? "n/a (no tape)" : sgn(d.llmContribution)}`);
+console.log(`  agent, always wide (×2.5 spread, ×0.5 size, no LLM)        ${fmt(d.agentAlwaysWidePnl)} (max drawdown ${d.agentAlwaysWideMaxDrawdown.toFixed(2)})`);
+console.log(`  LLM timing over always-wide (tape − always-wide)           ${d.llmTimingOverAlwaysWide === null ? "n/a (no tape)" : sgn(d.llmTimingOverAlwaysWide)}`);
+console.log("  (noise takers here trade at any spread, so width is nearly free; README \"Result\")");
 console.log(`hash ${r.hash}`);
 
 const hashFile = path.join(RESULTS_DIR, "oct2025.hash");
