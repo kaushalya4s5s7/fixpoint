@@ -1,9 +1,11 @@
 import type { VenueReading } from "@fixpoint/quant";
 import { getJson, timedFetch, type Fetch } from "./http";
 
-const COIN = process.env.HYPERLIQUID_COIN ?? "HBAR";
+/** Read at call time, so a coin from .env.local (loaded in main) applies. */
+const coin = () => process.env.HYPERLIQUID_COIN ?? "HBAR";
 
 export function parseHyperliquid(body: any, nowS: number): VenueReading {
+  const COIN = coin();
   const [meta, ctxs] = Array.isArray(body) ? body : [];
   const i = meta?.universe?.findIndex((u: any) => u.name === COIN) ?? -1;
   const rate = Number(ctxs?.[i]?.funding);

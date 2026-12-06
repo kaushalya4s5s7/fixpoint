@@ -39,6 +39,28 @@ describe("venue parsers on recorded C2 responses", () => {
     expect(() => parseBinance({ code: -1121, msg: "Invalid symbol." }, [], NOW)).toThrow();
     expect(() => parseHyperliquid({ error: "x" }, NOW)).toThrow();
   });
+  it("bybit: an invalid instruments-info payload drops the venue (no silent 8h default)", () => {
+    const t = fx("bybit-latest.json");
+    expect(() => parseBybit(t, { retCode: 10006, result: { list: [] } }, NOW)).toThrow();
+    expect(() => parseBybit(t, { retCode: 0, result: { list: [{ symbol: "BTCUSDT", fundingInterval: 60 }] } }, NOW)).toThrow();
+    expect(() => parseBybit(t, { retCode: 0, result: { list: [{ symbol: "HBARUSDT", fundingInterval: "x" }] } }, NOW)).toThrow();
+  });
+  it("binance: a non-array fundingInfo (error object) drops the venue; a valid list without the symbol means 8h", () => {
+    const l = fx("binance-latest.json");
+    expect(() => parseBinance(l, { code: -1003, msg: "Too many requests" }, NOW)).toThrow();
+    expect(parseBinance(l, [{ symbol: "BTCUSDT", fundingIntervalHours: 4 }], NOW).intervalH).toBe(8);
+    expect(() => parseBinance(l, [{ symbol: "HBARUSDT", fundingIntervalHours: 0 }], NOW)).toThrow();
+  });
+  it("reads venue symbols at call time, after env files are loaded", () => {
+    const prev = process.env.BINANCE_SYMBOL;
+    process.env.BINANCE_SYMBOL = "XYZUSDT";
+    try {
+      expect(() => parseBinance(fx("binance-latest.json"), [], NOW)).toThrow();
+      expect(parseBinance({ ...fx("binance-latest.json"), symbol: "XYZUSDT" }, [], NOW).id).toBe("binance");
+    } finally {
+      if (prev === undefined) delete process.env.BINANCE_SYMBOL; else process.env.BINANCE_SYMBOL = prev;
+    }
+  });
 });
 
 describe("fetchAll", () => {
