@@ -1,5 +1,5 @@
 {
-  "address": "0x0a52613CfC352B932c75D8302d96e3ed4a4aDba2",
+  "address": "0x80d7C735de930e4be2b5b7d0dAc21149310C71fb",
   "period": "300",
   "caps": {
     "maxInventoryNotional": "500000000000",
@@ -9,5 +9,5 @@
     "stressMoveWad": "500000000000000000",
     "largeNotional": "50000000000"
   },
-  "deployedAt": "2026-12-06T08:07:08.600Z"
+  "deployedAt": "2026-12-06T08:20:44.001Z"
 }
