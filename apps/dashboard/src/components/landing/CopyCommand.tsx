@@ -1,13 +1,16 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** A shell command in a code block, with a Copy button that reports what happened. */
 export function CopyCommand({ command, note }: { command: string; note: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   async function copy() {
     try { await navigator.clipboard.writeText(command); setState("copied"); }
     catch { setState("failed"); }
-    setTimeout(() => setState("idle"), 2000);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState("idle"), 2500);
   }
   return (
     <div className="min-w-0">
@@ -19,7 +22,9 @@ export function CopyCommand({ command, note }: { command: string; note: string }
         </button>
       </div>
       <p className="mt-2 text-sm text-muted">{note}</p>
-      <span className="sr-only" aria-live="polite">{state === "copied" ? `Copied ${command}` : ""}</span>
+      <span className="sr-only" aria-live="polite">
+        {state === "copied" ? `Copied ${command}` : state === "failed" ? "Copy failed. Select the command and copy it by hand." : ""}
+      </span>
     </div>
   );
 }

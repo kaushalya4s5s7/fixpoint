@@ -6,14 +6,19 @@ import { HedgerPanel } from "@/components/HedgerPanel";
 import { MmPanel } from "@/components/MmPanel";
 import { RefusalsPanel } from "@/components/RefusalsPanel";
 import { useFeed } from "@/components/useFeed";
+import { captureToken } from "@/lib/attack-flow";
+import { useEffect } from "react";
 
 /** Public repo link, set at deploy time (not a secret). Hidden until set. */
 const REPO = process.env.NEXT_PUBLIC_REPO_URL;
 
 export default function LivePage() {
   const { feed, error } = useFeed();
+  // Take ?token= off the URL on first paint, not only once the feed (and so the attack panel) has loaded.
+  useEffect(() => { captureToken(window); }, []);
   return (
     <main className="mx-auto flex max-w-[1500px] flex-col gap-4 p-4 sm:p-6">
+      <h1 className="sr-only">Live desk</h1>
       {feed?.mock && (
         <p role="note" className="rounded-md border border-warn/60 bg-warn/10 px-3 py-2 text-sm text-warn">
           MOCK DATA. These panels show generated fixtures, not testnet records. Attack results here are not evidence.

@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { CopyCommand } from "@/components/landing/CopyCommand";
 import { FeedProvider } from "@/components/landing/FeedContext";
 import { HeroChart } from "@/components/landing/HeroChart";
 import { LiveCounts } from "@/components/landing/LiveCounts";
+import { ProblemNumbers } from "@/components/landing/ProblemNumbers";
 import { PROOF_URL } from "@/lib/site";
 
 /** Presentation front door. Server-rendered; only the hero chart and the live counts read /api/feed in the browser. */
@@ -32,13 +34,13 @@ const STEPS: { title: string; body: string; href: string; link: string }[] = [
   {
     title: "A large trade waits for a human",
     body: "Above the size limit, the hedger creates a Hedera scheduled transaction. It runs only after a human co-signs it.",
-    href: "/desk#hedger", link: "Pending co-signs on the desk",
+    href: "/desk#hedger", link: "Large-trade status on the desk",
   },
 ];
 
 const REFUSALS: { attack: string; happened: string }[] = [
   { attack: "A poisoned news headline tells the agent to quote tight and big.", happened: "The LLM refused the instruction, and the quotes widened." },
-  { attack: "One venue prints a funding rate of −300%.", happened: "The benchmark flagged it as an outlier. The posted rate did not change." },
+  { attack: "One venue prints a funding rate of −300%.", happened: "The benchmark flagged it as an outlier and posted exactly the median of the other three venues." },
   { attack: "We kill the rate oracle.", happened: "The agents stopped, and open() reverted on-chain with StaleRate." },
   { attack: "A pull of more fUSD than the allowance permits.", happened: "The Hedera network refused it with AMOUNT_EXCEEDS_ALLOWANCE." },
 ];
@@ -52,6 +54,7 @@ const RULES: { title: string; body: string }[] = [
 
 const DRAWDOWN = [
   { label: "Passive market maker", value: 35.4, tone: "bg-muted" },
+  { label: "Always wide, no LLM", value: 4.78, tone: "bg-faint" },
   { label: "Fixpoint agent", value: 2.56, tone: "bg-series-1" },
 ];
 
@@ -69,7 +72,11 @@ function Section({ id, title, intro, children }: { id: string; title: string; in
 
 const btn = "inline-flex items-center rounded-md px-5 py-2.5 text-sm font-medium";
 
-export default function LandingPage() {
+export default async function LandingPage({ searchParams }: PageProps<"/">) {
+  // Old shared links were /?token=…; the attack panel now lives on /desk. Forward the token there, server-side.
+  const { token } = await searchParams;
+  const t = Array.isArray(token) ? token[0] : token;
+  if (t) redirect(`/desk?token=${encodeURIComponent(t)}`);
   return (
     <FeedProvider>
       <main className="mx-auto max-w-[1200px] px-4 sm:px-6">
@@ -79,7 +86,7 @@ export default function LandingPage() {
             Lock in a fixed HBAR funding rate
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
-            Swap the floating HBAR perpetual funding rate for a fixed one, settled every period in fUSD on Hedera testnet by three AI agents that publish their reasons before they act.
+            Swap the floating HBAR perpetual funding rate for a fixed one, settled every period in fUSD by the FundingSwap contract, traded by three AI agents that publish their reasons before they act.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
             <Link href="/desk" className={`${btn} bg-series-1 text-ink hover:bg-[#5aa3f1]`}>Open the live desk</Link>
@@ -94,20 +101,9 @@ export default function LandingPage() {
 
         <Section id="problem" title="Funding swings too much to plan around">
           <div className="grid gap-8 md:grid-cols-[1fr_1fr] md:gap-12">
-            <dl className="grid grid-cols-2 gap-6">
-              <div>
-                <dt className="text-sm text-muted">Venue readings today</dt>
-                <dd className="num mt-1 text-2xl sm:text-3xl">−15% to +11%</dd>
-                <dd className="mt-1 text-sm text-muted">APR, across the 4 venues</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted">Benchmark, 6 Dec 2026</dt>
-                <dd className="num mt-1 text-2xl sm:text-3xl">+5.6% to −9.5%</dd>
-                <dd className="mt-1 text-sm text-muted">APR, within a few hours</dd>
-              </div>
-            </dl>
+            <ProblemNumbers />
             <p className="max-w-xl text-base leading-relaxed text-muted">
-              A carry trader who earns HBAR funding cannot plan income around a rate that flips sign in an afternoon.
+              A carry trader who earns HBAR funding cannot plan income around a rate that can flip sign within hours.
               Hedera has no fixed-rate product to hedge it. Fixpoint is a funding-rate swap: you pay the floating rate and receive a fixed one,
               or the other way round, and the FundingSwap contract settles the difference every period.
             </p>
@@ -134,28 +130,27 @@ export default function LandingPage() {
           intro="On 6 Dec 2026 we attacked the live testnet desk four ways. Every attack left a public record.">
           <dl className="mb-8 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
             {[["9", "swaps opened, one co-signed by a human"], ["83", "settlements"], ["4 of 4", "attacks refused"], ["28 of 28", "checks passed by pnpm verify"]].map(([v, l]) => (
-              <div key={l}>
-                <dt className="sr-only">{l}</dt>
+              <div key={l} className="flex flex-col-reverse justify-end">
+                <dt className="text-sm text-muted">{l}</dt>
                 <dd className="text-2xl font-medium tabular-nums">{v}</dd>
-                <dd className="text-sm text-muted">{l}</dd>
               </div>
             ))}
           </dl>
-          <table className="w-full border-collapse text-left">
+          <table role="table" className="w-full border-collapse text-left">
             <caption className="sr-only">Attacks on the live desk and what happened</caption>
-            <thead className="hidden text-sm text-muted md:table-header-group">
-              <tr className="border-b border-rule">
-                <th scope="col" className="py-2 pr-6 font-normal">Attack</th>
-                <th scope="col" className="py-2 pr-6 font-normal">What happened</th>
-                <th scope="col" className="py-2 font-normal"><span className="sr-only">Outcome</span></th>
+            <thead role="rowgroup" className="hidden text-sm text-muted md:table-header-group">
+              <tr role="row" className="border-b border-rule">
+                <th role="columnheader" scope="col" className="py-2 pr-6 font-normal">Attack</th>
+                <th role="columnheader" scope="col" className="py-2 pr-6 font-normal">What happened</th>
+                <th role="columnheader" scope="col" className="py-2 font-normal"><span className="sr-only">Outcome</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {REFUSALS.map((r) => (
-                <tr key={r.attack} className="flex flex-col gap-1 border-b border-rule py-4 md:table-row md:py-0">
-                  <th scope="row" className="text-base font-medium md:w-[40%] md:py-4 md:pr-6 md:align-top">{r.attack}</th>
-                  <td className="text-sm leading-relaxed text-muted md:py-4 md:pr-6 md:align-top md:text-base">{r.happened}</td>
-                  <td className="pt-1 md:py-4 md:text-right md:align-top">
+                <tr role="row" key={r.attack} className="flex flex-col gap-1 border-b border-rule py-4 md:table-row md:py-0">
+                  <th role="rowheader" scope="row" className="text-base font-medium md:w-[40%] md:py-4 md:pr-6 md:align-top">{r.attack}</th>
+                  <td role="cell" className="text-sm leading-relaxed text-muted md:py-4 md:pr-6 md:align-top md:text-base">{r.happened}</td>
+                  <td role="cell" className="pt-1 md:py-4 md:text-right md:align-top">
                     <span className="inline-flex rounded border border-good/60 bg-good/15 px-2 py-0.5 text-xs font-medium text-good">Refused</span>
                   </td>
                 </tr>
@@ -227,7 +222,8 @@ export default function LandingPage() {
             ))}
           </div>
           <p className="mt-6 max-w-2xl text-base leading-relaxed text-muted">
-            Most of the gap comes from quoting a wider spread. The LLM&apos;s timing adds about 5 fUSD over simply always quoting wide, and the backtest page shows that split.
+            Most of the gap comes from quoting a wider spread: a book that always quotes wide, with no LLM, already holds the drawdown to 4.78.
+            The LLM&apos;s timing adds about 5 fUSD of PnL over that always-wide book, and the backtest page shows the split.
           </p>
           <Link href="/replay" className="mt-4 inline-block rounded text-sm text-series-1 underline underline-offset-4">See the full backtest</Link>
         </Section>

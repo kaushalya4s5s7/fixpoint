@@ -28,6 +28,7 @@ export function LiveCounts() {
       <p className="mt-2 text-xs text-muted">
         {feed?.mock ? "Mock mode: these numbers are generated fixtures, not testnet records."
           : error && !feed ? "The live feed is unavailable right now."
+          : error ? "Last read failed; showing the previous one."
           : "Read from the Hedera testnet mirror node and the contract, refreshed every 10 s."}
       </p>
     </div>
