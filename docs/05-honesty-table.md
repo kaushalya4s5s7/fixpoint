@@ -16,6 +16,7 @@ This table also goes into the README. Keep it accurate as the build changes.
 | Hosted dashboard keys | **Hedger key on Vercel** | The dashboard holds the hedger key to run attack 4 (over-allowance pull, refused by the network). Testnet-only funds. NEWS is posted by a dedicated poster account (D24); the owner/operator key is never on Vercel |
 | `cancelNonce` | **Not decision-linked** | A manual/maintenance call by the MM or owner; it carries no `decisionSeq` and `verify` does not check it (D13) |
 | Live-demo rate history | **Seeded** | 180 days of 8h benchmark history are prepended to the 300 s live series (D22) |
+| MM headline input | **Demo topic only** | Live headlines come only from the operator-controlled NEWS topic; no RSS ingestion (`NEWS_SOURCES` / `NEWS_RSS_URLS` from spec §5.5 are not implemented) |
 | Swap theo | Model | OU forecast; Hedera has no market quote to compare against |
 | Demand | **None yet** | No one on Hedera holds funding exposure today. This is infrastructure |
 | x402 / ERC-8004 | Stretch | Only if cruxes C6 / C7 pass |
