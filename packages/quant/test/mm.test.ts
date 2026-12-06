@@ -28,9 +28,18 @@ describe("applyPerception (rule 1, D5)", () => {
     expect(a.clamps).toEqual([{ field: "spreadMultiplier", proposed: 0.2, applied: 1 }, { field: "sizeMultiplier", proposed: 9, applied: 1 }]);
     expect(applyPerception({ regime: "panic", spreadMultiplier: 50, sizeMultiplier: -1, pause: true, reason: "" })).toMatchObject({ spreadMultiplier: 5, sizeMultiplier: 0, pause: true });
   });
-  it("null or non-finite → cautious default ×1.5 spread, ×0.5 size", () => {
+  it("null → cautious default ×1.5 spread, ×0.5 size", () => {
     expect(applyPerception(null)).toMatchObject({ regime: "stressed", spreadMultiplier: 1.5, sizeMultiplier: 0.5, pause: false, fallback: true });
-    expect(applyPerception({ regime: "calm", spreadMultiplier: Number.NaN, sizeMultiplier: 1, pause: false, reason: "" })).toMatchObject({ spreadMultiplier: 1.5, fallback: false });
+  });
+  it("any non-finite or malformed field → cautious default for BOTH fields, fallback: true (spec §5.5)", () => {
+    const nanSpread = applyPerception({ regime: "calm", spreadMultiplier: Number.NaN, sizeMultiplier: 1, pause: false, reason: "" });
+    expect(nanSpread).toMatchObject({ regime: "stressed", spreadMultiplier: 1.5, sizeMultiplier: 0.5, fallback: true });
+    expect(applyPerception({ regime: "calm", spreadMultiplier: 2, sizeMultiplier: Number.POSITIVE_INFINITY, pause: false, reason: "" }))
+      .toMatchObject({ spreadMultiplier: 1.5, sizeMultiplier: 0.5, fallback: true });
+    const malformed = { regime: "calm", spreadMultiplier: "3", sizeMultiplier: 1, pause: false, reason: "" } as unknown as MmPerceptionRaw;
+    expect(applyPerception(malformed)).toMatchObject({ spreadMultiplier: 1.5, sizeMultiplier: 0.5, fallback: true });
+    // pause is still honoured on fallback (pausing is always allowed)
+    expect(applyPerception({ regime: "panic", spreadMultiplier: Number.NaN, sizeMultiplier: 1, pause: true, reason: "" }).pause).toBe(true);
   });
 });
 
@@ -51,9 +60,35 @@ describe("buildQuotes", () => {
     expect(b.receiver).toBeNull(); // a RECEIVER fill would add to MM payer inventory
     expect(b.payer).not.toBeNull();
   });
-  it("DV01 cap blocks the risk-adding side", () => {
+  it("inside the buffer but under the hard cap: the reducing side is still quoted (spec §5.5 step 4)", () => {
+    // 470k with cap 500k and buffer 10%: the receiver (adds) breaches 450k and is blocked; the payer (reduces to 460k) is within the hard cap.
+    const b = buildQuotes(base({ inventory: 470_000, inventoryPeriods: 470_000 * 12 }));
+    expect(b.receiver).toBeNull();
+    expect(b.payer).not.toBeNull();
+    const short = buildQuotes(base({ inventory: -470_000, inventoryPeriods: -470_000 * 12 }));
+    expect(short.payer).toBeNull();
+    expect(short.receiver).not.toBeNull();
+  });
+  it("a reducing fill that would still end beyond the hard cap is blocked", () => {
+    const b = buildQuotes(base({ inventory: 520_000, inventoryPeriods: 520_000 * 12 }));
+    expect(b.receiver).toBeNull(); expect(b.payer).toBeNull();
+  });
+  it("from flat, a DV01 cap smaller than one fill blocks both sides", () => {
     const b = buildQuotes(base({ caps: { maxInventory: 10_000_000, maxDv01: 0.0001 } }));
     expect(b.receiver).toBeNull(); expect(b.payer).toBeNull();
+  });
+  it("with DV01 inventory near the cap, only the DV01-reducing side is quoted", () => {
+    const np = 1e8; // notional-periods; DV01 = np · 300 / 31_536_000 / 1e4 ≈ 0.0951
+    const dv = (np * 300) / 31_536_000 / 1e4;
+    const b = buildQuotes(base({ inventoryPeriods: np, caps: { maxInventory: 10_000_000, maxDv01: dv * 1.05 } }));
+    expect(b.receiver).toBeNull(); // adds DV01 beyond the buffered limit
+    expect(b.payer).not.toBeNull(); // reduces DV01, stays under the hard cap
+  });
+  it("throws instead of quoting non-finite values (bad params)", () => {
+    const P0 = base().params;
+    expect(() => buildQuotes(base({ params: { ...P0, minHalfSpread: Number.NaN } }))).toThrow(/non-finite/);
+    expect(() => buildQuotes(base({ params: { ...P0, baseSize: Number.NaN } }))).toThrow(/non-finite/);
+    expect(() => buildQuotes(base({ params: { ...P0, baseSize: Number.POSITIVE_INFINITY } }))).toThrow(/non-finite/);
   });
   it("re-clamps a hand-built perception (rule 1 by construction, not only via applyPerception)", () => {
     const core = buildQuotes(base());
