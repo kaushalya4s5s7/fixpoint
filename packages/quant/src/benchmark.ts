@@ -2,6 +2,8 @@ import { sortedAsc } from "./stats";
 import type { BenchmarkInput, BenchmarkResult, VenueView } from "./types";
 
 const HOURS_PER_YEAR = 8760;
+/** A reading timestamped more than this far in the future is stale (e.g. milliseconds passed as seconds). */
+const MAX_SKEW_S = 60;
 
 export function median(xs: readonly number[]): number {
   if (xs.length === 0) throw new Error("median of empty array");
@@ -22,7 +24,7 @@ export function computeBenchmark(input: BenchmarkInput): BenchmarkResult {
     const rawAge = nowS - r.asOfS;
     const intervalOk = Number.isFinite(r.intervalH) && r.intervalH > 0;
     const aprRaw = intervalOk ? r.ratePerInterval * (HOURS_PER_YEAR / r.intervalH) : Number.NaN;
-    const valid = Number.isFinite(r.ratePerInterval) && intervalOk && Number.isFinite(aprRaw) && Number.isFinite(rawAge);
+    const valid = Number.isFinite(r.ratePerInterval) && intervalOk && Number.isFinite(aprRaw) && Number.isFinite(rawAge) && rawAge >= -MAX_SKEW_S;
     const ageS = Number.isFinite(rawAge) ? Math.max(0, rawAge) : 0;
     return { id: r.id, apr: valid ? aprRaw : 0, intervalH: intervalOk ? r.intervalH : 1, ageS, outlier: false, stale: !valid || ageS > p.venueStaleSeconds };
   });

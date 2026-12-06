@@ -63,5 +63,35 @@ describe("computeBenchmark", () => {
   it("a jump that is not confirmed by a consistent reading stays pending at the new level", () => {
     const r = computeBenchmark({ readings: four.map((x) => ({ ...x, ratePerInterval: x.ratePerInterval + 1 / (8760 / x.intervalH) })), nowS: NOW, lastPosted: 0.1, pendingJump: -0.8, params: P });
     expect(r.status).toBe("JUMP_PENDING");
+    expect(r.pendingJump).toBeCloseTo(1.1075, 12); // the pending level moves to the new bench
+    expect(r.post).toBe(false);
+  });
+  it("a pending jump that reverts to normal posts OK and clears the pending level", () => {
+    const r = computeBenchmark({ readings: four, nowS: NOW, lastPosted: 0.1, pendingJump: -0.8, params: P });
+    expect(r).toMatchObject({ status: "OK", post: true, pendingJump: null });
+    expect(r.aprBenchmark).toBeCloseTo(0.1075, 12);
+  });
+  it("MAD = 0 (all venues identical): the floor applies, nobody is an outlier", () => {
+    const same = [v("a", 0.1), v("b", 0.1), v("c", 0.1)];
+    const r = computeBenchmark({ readings: same, nowS: NOW, lastPosted: null, pendingJump: null, params: P });
+    expect(r.status).toBe("OK");
+    expect(r.venues.every((x) => !x.outlier)).toBe(true);
+    expect(r.aprBenchmark).toBeCloseTo(0.1, 15);
+    // with the floor, a venue 0.04 away (< 5 × 0.01) is kept; one 0.06 away is rejected
+    const r2 = computeBenchmark({ readings: [...same, v("d", 0.14), v("e", 0.16)], nowS: NOW, lastPosted: null, pendingJump: null, params: P });
+    expect(r2.venues.find((x) => x.id === "d")!.outlier).toBe(false);
+    expect(r2.venues.find((x) => x.id === "e")!.outlier).toBe(true);
+  });
+  it("a future timestamp (ms instead of s) is stale, not fresh forever (I2); ageS stays finite and >= 0", () => {
+    const ms: VenueReading = { ...four[2]!, id: "ms", asOfS: NOW * 1000 };
+    const r = computeBenchmark({ readings: [four[0]!, four[1]!, ms], nowS: NOW, lastPosted: null, pendingJump: null, params: P });
+    const x = r.venues.find((y) => y.id === "ms")!;
+    expect(x.stale).toBe(true);
+    expect(Number.isFinite(x.ageS) && x.ageS >= 0).toBe(true);
+    expect(r.status).toBe("DEGRADED");
+  });
+  it("small clock skew (asOf a few seconds ahead) is tolerated", () => {
+    const r = computeBenchmark({ readings: [four[0]!, four[1]!, { ...four[2]!, asOfS: NOW + 30 }], nowS: NOW, lastPosted: null, pendingJump: null, params: P });
+    expect(r.status).toBe("OK");
   });
 });
