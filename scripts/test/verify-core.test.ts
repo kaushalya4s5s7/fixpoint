@@ -21,10 +21,11 @@ function base(): VerifyInput {
   return {
     rates: new Map([entry(3, "100.000000001", { kind: "RATE", agent: "benchmark", period: 6, aprBenchmark: 0.11, status: "OK", venues: [] }),
       entry(4, "200.0", { kind: "RATE", agent: "benchmark", period: 7, aprBenchmark: -0.9, status: "JUMP_CONFIRMED", venues: [] })]),
-    decisions: new Map([entry(10, "110.0", decision("market-maker", "QUOTE")), entry(12, "130.0", decision("hedger", "HEDGE", { notional: 10000, quoteSeq: 11 })),
+    decisions: new Map([entry(10, "110.0", decision("market-maker", "QUOTE")), entry(12, "130.0", decision("hedger", "HEDGE", { notional: 10000, quoteSeq: 11, nonce: "1" })),
       entry(13, "140.0", decision("market-maker", "PAUSE")), entry(14, "150.0", decision("hedger", "SCHEDULE", { notional: 60000, taker: HEDGER }))]),
     quotes: new Map([entry(11, "120.0", quoteMsg(10, "80000000000000000", 0))]),
     hedger: HEDGER,
+    mm: MM,
     payers: { benchmark: BENCH_ID, mm: MM_ID, hedger: HEDGER_ID },
     events: [
       ev("RatePosted", "100.5", { period: 6n, aprWad: 110_000_000_000_000_000n, hcsSeq: 3n, jumpConfirmed: false }),
@@ -113,10 +114,13 @@ describe("verifyEvents", () => {
   describe("payer binding (the DECISIONS submit key is 1-of-2: MM or hedger)", () => {
     it("FAIL when the MM key posts a DECISION claiming agent hedger", () => {
       const i = base();
-      i.decisions.set(12n, entry(12, "130.0", decision("hedger", "HEDGE", { notional: 10000, quoteSeq: 11 }), MM_ID)[1]);
+      i.decisions.set(12n, entry(12, "130.0", decision("hedger", "HEDGE", { notional: 10000, quoteSeq: 11, nonce: "1" }), MM_ID)[1]);
       i.decisions.set(14n, entry(14, "150.0", decision("hedger", "SCHEDULE", { notional: 60000, taker: HEDGER }), MM_ID)[1]);
       const r = verifyEvents(i);
       expect(r.ok).toBe(false);
+      expect(r.rows.map((x) => x.status)).toEqual(["pass", "fail", "pass", "fail", "pass"]);
+      expect(r.rows[1]!.notes).toEqual([`DECISION #12 paid by ${MM_ID}, not the hedger account ${HEDGER_ID}`]);
+      expect(r.rows[3]!.notes).toEqual([`DECISION #14 paid by ${MM_ID}, not the hedger account ${HEDGER_ID}`]);
       expect(r.rows[1]!.notes).toContain(`DECISION #12 paid by ${MM_ID}, not the hedger account ${HEDGER_ID}`);
       expect(r.rows[3]!.notes).toContain(`DECISION #14 paid by ${MM_ID}, not the hedger account ${HEDGER_ID}`);
     });
@@ -152,6 +156,7 @@ describe("verifyEvents", () => {
     i.events.push(ev("PausedSet", "300.0", { paused: true, by: "0x" + "ee".repeat(20), decisionSeq: 0n }));
     const r = verifyEvents(i);
     expect(r.rows.at(-1)!.status).toBe("unverified");
+    expect(r.rows.at(-1)!.ok).toBe(false);
     expect(r.rows.at(-1)!.hcs).toBe("unverified (owner)");
     expect(r.ok).toBe(true);
     expect(verifyEvents({ ...base(), events: [i.events.at(-1)!] }).ok).toBe(false); // nothing verified
@@ -163,9 +168,71 @@ describe("verifyEvents", () => {
     expect(r.ok).toBe(true);
     expect(r.unlinked).toEqual({ Deposited: 1, Settled: 1, Matured: 1, Liquidated: 1 });
   });
-  it("skips opens by other takers when --hedger is given; empty input fails", () => {
+  it("skips opens by other takers; empty input fails", () => {
     const i = base(); i.events[1] = ev("Opened", "131.0", { ...i.events[1]!.args, taker: "0x" + "cc".repeat(20) });
     expect(verifyEvents(i).skipped).toBe(1);
     expect(verifyEvents({ ...base(), events: [] }).ok).toBe(false);
+  });
+
+  describe("chain identity (review I1, I2)", () => {
+    const OTHER = "0x" + "cc".repeat(20);
+    it("an open by another taker is not ours: counted, never PASS, never FAIL", () => {
+      const i = base(); i.events = [i.events[1]!]; i.events[0] = ev("Opened", "131.0", { ...i.events[0]!.args, taker: OTHER });
+      const r = verifyEvents(i);
+      expect(r.skipped).toBe(1);
+      expect(r.rows).toEqual([]);
+      expect(r.ok).toBe(false); // nothing verified
+    });
+    it("a front-run open citing the hedger's HEDGE DECISION does not PASS, and does not consume the DECISION", () => {
+      const i = base();
+      i.events.splice(1, 0, ev("Opened", "130.5", { ...i.events[1]!.args, id: 9n, taker: OTHER }));
+      const r = verifyEvents(i);
+      expect(r.skipped).toBe(1);
+      expect(r.rows.filter((x) => x.event === "Opened").map((x) => [x.ts, x.status])).toEqual([["131.0", "pass"]]);
+      expect(r.ok).toBe(true);
+    });
+    it("a pause by someone other than the MM is unverified (owner) whatever its seq, and does not use the DECISION", () => {
+      const i = base();
+      i.events.splice(2, 0, ev("PausedSet", "140.5", { paused: true, by: "0x" + "ee".repeat(20), decisionSeq: 13n }));
+      const r = verifyEvents(i);
+      expect(r.rows.filter((x) => x.event === "PausedSet").map((x) => [x.hcs, x.status])).toEqual([["unverified (owner)", "unverified"], ["DECISION #13", "pass"]]);
+      expect(r.ok).toBe(true);
+    });
+    it("a pause by the MM with a bad link fails", () => {
+      const i = base(); i.events[2] = ev("PausedSet", "141.0", { paused: true, by: MM, decisionSeq: 12n });
+      expect(verifyEvents(i).rows[2]!.notes.join()).toMatch(/DECISION is hedger HEDGE, expected market-maker PAUSE/);
+    });
+    it("Opened.mm and QUOTE.mm must be the MM", () => {
+      const i = base();
+      i.events[1] = ev("Opened", "131.0", { ...i.events[1]!.args, mm: OTHER });
+      const q = quoteMsg(10, "80000000000000000", 0); q.quote.mm = OTHER;
+      i.quotes.set(11n, entry(11, "120.0", q)[1]);
+      const notes = verifyEvents(i).rows[1]!.notes.join();
+      expect(notes).toMatch(/opened against mm 0xcc.*not the MM/);
+      expect(notes).toMatch(/QUOTE #11 names mm 0xcc.*not the MM/);
+    });
+  });
+
+  it("FAIL when the HEDGE DECISION names another quote nonce, or none (M3)", () => {
+    const i = base();
+    i.decisions.set(12n, entry(12, "130.0", decision("hedger", "HEDGE", { notional: 10000, quoteSeq: 11, nonce: "2" }))[1]);
+    expect(verifyEvents(i).rows[1]!.notes).toEqual(["nonce differs from QUOTE #11"]);
+    i.decisions.set(12n, entry(12, "130.0", decision("hedger", "HEDGE", { notional: 10000, quoteSeq: 11 }))[1]);
+    expect(verifyEvents(i).rows[1]!.notes).toEqual(["DECISION lacks action.nonce"]);
+  });
+  it("allows the same approveLarge twice for one SCHEDULE DECISION (schedule + approve-direct), not a different one (M5)", () => {
+    const i = base();
+    i.events.splice(4, 0, ev("LargeApproved", "152.0", { ...i.events[3]!.args }));
+    expect(verifyEvents(i).rows[4]!.status).toBe("pass");
+    i.events[4] = ev("LargeApproved", "152.0", { ...i.events[3]!.args, maxNotional: 50_000_000_000n });
+    expect(verifyEvents(i).rows[4]!.notes).toContain("DECISION #14 already used by an earlier tx");
+  });
+  it("an undecodable message (msg null) or a RATE in the decisions map counts as missing (M6)", () => {
+    const i = base();
+    i.rates.set(3n, { seq: 3n, consensusTs: "100.0", payer: BENCH_ID, msg: null });
+    i.decisions.set(13n, entry(13, "140.0", { kind: "RATE", agent: "benchmark", period: 6, aprBenchmark: 0.11, status: "OK", venues: [] }, MM_ID)[1]);
+    const r = verifyEvents(i);
+    expect(r.rows[0]!.notes).toEqual(["RATE #3 missing"]);
+    expect(r.rows[2]!.notes).toEqual(["DECISION #13 missing"]);
   });
 });
