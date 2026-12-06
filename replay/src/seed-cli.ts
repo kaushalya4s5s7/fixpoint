@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { REPLAY_CONFIG } from "./config";
 import { DATA_DIR, loadVenues } from "./data";
 import { buildBenchmarkSeries, makeGrid } from "./series";
 
-// Same params as REPLAY_CONFIG.bench (Task 5 config.ts, not yet written on this branch).
-const BENCH = { venueStaleSeconds: 32_400, minVenues: 3, outlierMad: 5, madFloorApr: 0.01, maxJumpApr: 0.5, jumpConfirmTolApr: 0.1 };
+const BENCH = REPLAY_CONFIG.bench; // the live benchmark rule at the shared defaults (test/config.test.ts)
 const venues = loadVenues(path.join(DATA_DIR, "seed"));
 if (venues.length < 3) { console.error(`seed: need >= 3 venues, have ${venues.length}`); process.exit(1); }
 // Span where >= minVenues venues have data (a short-history venue like OKX must not truncate the seed).
