@@ -10,7 +10,11 @@ export function toApr(ratePerInterval: number, intervalH: number): number {
   return ratePerInterval * (HOURS_PER_YEAR / intervalH);
 }
 
-/** APR decimal → WAD int, rounded to 1e-9 APR so the result is deterministic. */
+/**
+ * APR decimal → WAD int, rounded to 1e-9 APR so the result is deterministic.
+ * Rounding is Math.round: halves go toward +∞, so for negatives −0.5e-9 → 0 and −1.5e-9 → −1e-9 (not away from zero).
+ * Deterministic either way; callers that need symmetric rounding must not rely on exact half-nano ties.
+ */
 export function aprToWad(apr: number): bigint {
   if (!Number.isFinite(apr)) throw new Error(`non-finite APR ${apr}`);
   return BigInt(Math.round(apr * 1e9)) * 10n ** 9n;
@@ -20,6 +24,7 @@ export function wadToApr(wad: bigint): number {
   return Number(wad) / 1e18;
 }
 
+/** Signed on purpose: the replay (W6) converts signed inventory. Only non-finite input is refused. */
 export function fusdToUnits(fusd: number): bigint {
   if (!Number.isFinite(fusd)) throw new Error(`non-finite fUSD ${fusd}`);
   return BigInt(Math.round(fusd * 10 ** FUSD_DECIMALS));

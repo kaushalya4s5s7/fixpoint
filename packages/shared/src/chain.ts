@@ -11,8 +11,9 @@ export function hederaClient(accountId: string, keyHex: string): Client {
   return c;
 }
 
-export function evmWallet(keyHex: string, rpcUrl: string): ethers.Wallet {
-  return new ethers.Wallet("0x" + keyHex.replace(/^0x/, ""), new ethers.JsonRpcProvider(rpcUrl, 296, { staticNetwork: true }));
+/** Pass the config's CHAIN_ID; it defaults to Hedera testnet (296) so existing two-argument callers are unchanged. */
+export function evmWallet(keyHex: string, rpcUrl: string, chainId: number = 296): ethers.Wallet {
+  return new ethers.Wallet("0x" + keyHex.replace(/^0x/, ""), new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true }));
 }
 
 export function fundingSwap(address: string, runner: ethers.ContractRunner): ethers.Contract {
