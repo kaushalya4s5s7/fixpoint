@@ -378,7 +378,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
     function _setCaps(Caps memory c) internal {
         require(c.maxInventoryNotional > 0 && c.maxDv01 > 0 && c.largeNotional > 0, "caps: zero cap");
         require(c.maxJumpWad > 0, "caps: maxJumpWad");
-        require(c.staleAfter >= _periodSeconds, "caps: staleAfter");
+        require(c.staleAfter >= _periodSeconds && c.staleAfter <= 24 * uint256(_periodSeconds), "caps: staleAfter");
         require(c.stressMoveWad > 0 && c.stressMoveWad <= 5 * WAD, "caps: stressMoveWad");
         _caps = c;
         emit CapsSet(c);

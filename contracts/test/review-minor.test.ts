@@ -26,6 +26,7 @@ describe("review minor fixes (D29)", () => {
       ["maxJumpWad", { maxJumpWad: 0n }],
       ["maxJumpWad", { maxJumpWad: -1n }],
       ["staleAfter", { staleAfter: PERIOD - 1n }],
+      ["staleAfter", { staleAfter: 24n * PERIOD + 1n }], // M-E: the gate cannot be switched off
       ["stressMoveWad", { stressMoveWad: 0n }],
       ["stressMoveWad", { stressMoveWad: apr(5.0) + 1n }],
     ];
@@ -33,6 +34,7 @@ describe("review minor fixes (D29)", () => {
       await expect(fx.swap.setCaps({ ...CAPS, ...over })).to.be.revertedWith(`caps: ${msg}`);
     }
     await fx.swap.setCaps({ ...CAPS, staleAfter: PERIOD, stressMoveWad: apr(5.0) }); // the bounds themselves are fine
+    await fx.swap.setCaps({ ...CAPS, staleAfter: 24n * PERIOD });
     const F = await ethers.getContractFactory("FundingSwap");
     await expect(F.deploy(await fx.token.getAddress(), fx.bench.address, fx.mm.address, fx.approver.address, PERIOD, { ...CAPS, maxJumpWad: 0n }))
       .to.be.revertedWith("caps: maxJumpWad");
