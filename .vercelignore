@@ -1,0 +1,19 @@
+# vercel uploads the working tree and ignores .gitignore. Keys must never ship.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+**/*.key
+**/*.pem
+
+# local build output and caches
+**/node_modules
+**/.next
+**/.turbo
+contracts/artifacts
+contracts/cache
+contracts/typechain-types
+**/coverage
+.git

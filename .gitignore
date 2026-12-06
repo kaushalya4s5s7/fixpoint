@@ -11,3 +11,5 @@ replay/data/raw/
 scripts/cruxes/.out/
 .vercel/
 typechain-types/
+.vercel
+.env*
