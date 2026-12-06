@@ -40,8 +40,8 @@ describe("loadConfig numeric validation (review I1)", () => {
     expect(c.MAX_DATA_AGE_S).toBe(120);
     expect(c.DEMO_MODE).toBe(false);
     expect(c.VENUES).toEqual(["binance", "bybit", "okx", "hyperliquid"]);
-    expect(loadConfig("mm", { ...mm, BASE_QUOTE_SIZE: "  ", ANTHROPIC_API_KEY: "" }).BASE_QUOTE_SIZE).toBe(10_000);
-    expect(loadConfig("mm", { ...mm, ANTHROPIC_API_KEY: "" }).ANTHROPIC_API_KEY).toBeUndefined();
+    expect(loadConfig("mm", { ...mm, BASE_QUOTE_SIZE: "  ", GEMINI_API_KEY: "" }).BASE_QUOTE_SIZE).toBe(10_000);
+    expect(loadConfig("mm", { ...mm, GEMINI_API_KEY: "" }).GEMINI_API_KEY).toBeUndefined();
   });
   it("still fails on an empty required value", () => {
     expect(() => loadConfig("benchmark", { ...bench, BENCHMARK_ID: "" })).toThrow(/BENCHMARK_ID/);

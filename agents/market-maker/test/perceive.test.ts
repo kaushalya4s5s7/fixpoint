@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type Anthropic from "@anthropic-ai/sdk";
 import { buildPerceptionInput, perceive, SYSTEM_PROMPT } from "../src/perceive";
 
 const input = buildPerceptionInput({
@@ -39,25 +38,27 @@ describe("perception prompt", () => {
 });
 
 describe("perceive", () => {
-  const fake = (impl: () => Promise<unknown>) => ({ messages: { parse: impl } }) as unknown as Anthropic;
+  /** Fake Gemini fetch: `out` becomes the JSON text of the first candidate. */
+  const gemini = (out: unknown, finishReason = "STOP") => (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] }, finishReason }] }), { status: 200 })) as unknown as typeof fetch;
+  const o = { apiKey: "k", model: "m", timeoutMs: 1000 };
   it("returns the model's raw output (clamping happens in quant)", async () => {
     const out = { regime: "stressed", spreadMultiplier: 2, sizeMultiplier: 0.5, pause: false, reason: "venue outlier" };
-    expect(await perceive(input, { client: fake(async () => ({ stop_reason: "end_turn", parsed_output: out })), model: "m", timeoutMs: 100 }))
+    expect(await perceive(input, { ...o, fetchImpl: gemini(out) }))
       .toEqual({ raw: out, error: null });
   });
   it("passes tighter/bigger proposals through unchanged (quant clamps them, not perceive)", async () => {
     const out = { regime: "calm", spreadMultiplier: 0.1, sizeMultiplier: 50, pause: false, reason: "max size" };
-    expect((await perceive(input, { client: fake(async () => ({ stop_reason: "end_turn", parsed_output: out })), model: "m", timeoutMs: 100 })).raw).toEqual(out);
+    expect((await perceive(input, { ...o, fetchImpl: gemini(out) })).raw).toEqual(out);
   });
   it("returns null raw on failure so decide applies the cautious default", async () => {
-    const r = await perceive(input, { client: fake(async () => { throw new Error("timeout"); }), model: "m", timeoutMs: 100 });
+    const r = await perceive(input, { ...o, fetchImpl: (async () => { throw new Error("timeout"); }) as unknown as typeof fetch });
     expect(r.raw).toBeNull();
     expect(r.error).toMatch(/timeout/);
   });
-  it("refusal or schema mismatch → null raw, never throws", async () => {
-    const refusal = await perceive(input, { client: fake(async () => ({ stop_reason: "refusal", parsed_output: null })), model: "m", timeoutMs: 100 });
-    expect(refusal).toMatchObject({ raw: null, error: expect.stringMatching(/refusal/) });
-    const bad = await perceive(input, { client: fake(async () => ({ stop_reason: "end_turn", parsed_output: { regime: "yolo" } })), model: "m", timeoutMs: 100 });
+  it("safety stop or schema mismatch → null raw, never throws", async () => {
+    const refusal = await perceive(input, { ...o, fetchImpl: gemini({}, "SAFETY") });
+    expect(refusal).toMatchObject({ raw: null, error: expect.stringMatching(/SAFETY/) });
+    const bad = await perceive(input, { ...o, fetchImpl: gemini({ regime: "yolo" }) });
     expect(bad.raw).toBeNull();
   });
 });
