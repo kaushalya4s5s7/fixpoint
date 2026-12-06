@@ -1,7 +1,8 @@
 import path from "node:path";
 import {
   AccountAllowanceApproveTransaction, AccountCreateTransaction, AccountId, Client, Hbar, KeyList, PrivateKey, TokenAssociateTransaction,
-  TokenCreateTransaction, TokenId, TokenSupplyType, TokenType, TopicCreateTransaction, TransferTransaction,
+  TokenCreateTransaction, TokenId, TokenSupplyType, TokenType, TopicCreateTransaction, TopicId, TopicInfoQuery, TopicUpdateTransaction,
+  TransferTransaction,
 } from "@hashgraph/sdk";
 import { loadConfig, loadEnvFiles } from "@fixpoint/shared";
 import { mergeEnvFile, readEnvFile } from "./src/env-file";
@@ -9,7 +10,8 @@ import { mergeEnvFile, readEnvFile } from "./src/env-file";
 loadEnvFiles();
 const ENV_LOCAL = path.join(import.meta.dirname, "..", ".env.local");
 const op = loadConfig("operator");
-const client = Client.forTestnet().setOperator(AccountId.fromString(op.OPERATOR_ID), PrivateKey.fromStringECDSA(op.OPERATOR_KEY.replace(/^0x/, "")));
+const opKey = PrivateKey.fromStringECDSA(op.OPERATOR_KEY.replace(/^0x/, ""));
+const client = Client.forTestnet().setOperator(AccountId.fromString(op.OPERATOR_ID), opKey);
 const have = readEnvFile(ENV_LOCAL);
 const put = (u: Record<string, string>) => { mergeEnvFile(ENV_LOCAL, u); Object.assign(have, u); };
 
@@ -33,6 +35,7 @@ async function main() {
   const mm = await account("MM", 100);
   const hedger = await account("HEDGER", 100);
   const human = await account("HUMAN_APPROVER", 20);
+  const poster = await account("NEWS_POSTER", 20); // D24: the only NEWS submitter; the owner key never leaves the operator machine
 
   if (!have.FUSD_TOKEN_ID) {
     const tx = await new TokenCreateTransaction()
@@ -62,7 +65,6 @@ async function main() {
     ["TOPIC_RATE", "fixpoint RATE", bench.key],
     ["TOPIC_QUOTES", "fixpoint QUOTES", mm.key],
     ["TOPIC_DECISIONS", "fixpoint DECISIONS", new KeyList([mm.key.publicKey, hedger.key.publicKey], 1) as unknown as KeyList],
-    ["TOPIC_NEWS", "fixpoint NEWS (demo)", PrivateKey.fromStringECDSA(op.OPERATOR_KEY.replace(/^0x/, ""))],
   ];
   for (const [envKey, memo, submit] of topics) {
     if (have[envKey]) continue;
@@ -72,9 +74,34 @@ async function main() {
     console.log(`${envKey}: ${id} (submit key restricted)`);
   }
 
+  await ensureNewsTopic(poster.key);
+
   put({ HEDERA_NETWORK: "testnet", MIRROR_URL: "https://testnet.mirrornode.hedera.com", JSON_RPC_URL: "https://testnet.hashio.io/api", CHAIN_ID: "296" });
   console.log(`wrote ${ENV_LOCAL}. Next: pnpm --filter @fixpoint/contracts deploy:testnet (W1)`);
   void TokenId; void human;
 }
+/**
+ * D24: the NEWS topic's submit key must be the NEWS poster's key. Idempotent:
+ * already right → nothing; operator is the topic's admin key → TopicUpdate; otherwise (the first NEWS topic had no
+ * admin key, so its submit key is fixed) → create a new topic, admin = operator, and overwrite TOPIC_NEWS.
+ */
+async function ensureNewsTopic(posterKey: PrivateKey) {
+  const want = posterKey.publicKey.toString();
+  if (have.TOPIC_NEWS) {
+    const info = await new TopicInfoQuery().setTopicId(TopicId.fromString(have.TOPIC_NEWS)).execute(client);
+    if (info.submitKey?.toString() === want) { console.log(`TOPIC_NEWS: ${have.TOPIC_NEWS} (submit key = NEWS poster)`); return; }
+    if (info.adminKey?.toString() === opKey.publicKey.toString()) {
+      await (await new TopicUpdateTransaction().setTopicId(TopicId.fromString(have.TOPIC_NEWS)).setSubmitKey(posterKey.publicKey).execute(client)).getReceipt(client);
+      console.log(`TOPIC_NEWS: ${have.TOPIC_NEWS} (submit key updated to NEWS poster)`);
+      return;
+    }
+    console.log(`TOPIC_NEWS: ${have.TOPIC_NEWS} has a fixed submit key (no admin key); replacing it`);
+  }
+  const id = (await (await new TopicCreateTransaction().setTopicMemo("fixpoint NEWS (demo)").setAdminKey(opKey.publicKey)
+    .setSubmitKey(posterKey.publicKey).execute(client)).getReceipt(client)).topicId!;
+  put({ TOPIC_NEWS: id.toString() });
+  console.log(`TOPIC_NEWS: ${id} (submit key = NEWS poster, admin = operator)`);
+}
+
 // @hashgraph/sdk 2.81.0: the Client's gRPC channels keep the process alive, so close it and exit explicitly.
 main().then(() => { client.close(); process.exit(0); }).catch((e) => { console.error(e); client.close(); process.exit(1); });
