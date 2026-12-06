@@ -4,7 +4,7 @@ import {
 } from "@fixpoint/shared";
 import type { MmPerceptionRaw } from "@fixpoint/quant";
 import { decideMm, type MmDecision, type MmState } from "./decide";
-import { ensureMargin, gather, loadSeed, makeChain } from "./io";
+import { assertIsMm, ensureMargin, loadSeed, makeChain, makeGatherer } from "./io";
 import { buildPerceptionInput, perceive, type PerceptionFacts } from "./perceive";
 
 export interface TickDeps {
@@ -55,14 +55,20 @@ async function main() {
   const chain = makeChain(cfg);
   const seed = loadSeed(cfg);
   log("start", { seedPoints: seed.length, model: cfg.LLM_MODEL, mm: chain.wallet.address });
-  const deposited = await ensureMargin(cfg, chain, fusdToUnits(200_000));
-  if (deposited) log("margin_deposit", { units: deposited });
+  await assertIsMm(chain); // M4: a wrong MM_KEY would sign quotes the contract rejects (WrongMm); exit via main().catch → fatal
+  try {
+    const m = await ensureMargin(chain, cfg.FUNDING_SWAP_ADDRESS, fusdToUnits(200_000));
+    log(m.need > m.deposited ? "margin_short" : "margin_ok", m);
+  } catch (e) {
+    log("margin_error", { error: String(e) }); // M3: quoting can go on; the contract checks margin on every open
+  }
+  const gather = makeGatherer(cfg, chain, seed);
   let counter = 0n;
 
   const deps: TickDeps = {
     gather: async () => {
       const nowS = Math.floor(Date.now() / 1000);
-      const g = await gather(cfg, chain, seed, nowS);
+      const g = await gather(nowS);
       counter += 10n;
       return { state: { ...g.state, nonceBase: BigInt(nowS) * 1_000_000n + counter }, facts: g.facts };
     },
