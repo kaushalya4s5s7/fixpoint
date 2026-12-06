@@ -1,21 +1,43 @@
 import { NextResponse } from "next/server";
 import { mockAttack } from "@/lib/mock";
 import { isMock } from "@/lib/server/env";
-import { guard } from "@/lib/server/guard";
-import { launchBadVenue, launchHeadline, launchKillOracle, launchOversize, probeOpen, resumeOracle } from "@/lib/server/attack-actions";
+import { checkToken, newsCooldown, takeCooldown } from "@/lib/server/guard";
+import { latestNewsTs, launchBadVenue, launchHeadline, launchKillOracle, launchOversize, probeOpen, resumeOracle } from "@/lib/server/attack-actions";
 import { killOracleOutcome, oversizeOutcome } from "@/lib/attacks";
+import type { AttackName } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+const ATTACKS: readonly AttackName[] = ["headline", "bad-venue", "kill-oracle", "oversize"];
+const isAttack = (n: string): n is AttackName => (ATTACKS as readonly string[]).includes(n);
+
+function fail(where: string, e: unknown, error: string) {
+  console.error(`[attack] ${where}:`, e); // full detail stays in the server log
+  return NextResponse.json({ error }, { status: 502 });
+}
+
 export async function POST(req: Request, ctx: { params: Promise<{ name: string }> }) {
   const { name } = await ctx.params;
+  if (!isAttack(name)) return NextResponse.json({ error: "unknown attack" }, { status: 404 });
   if (isMock()) return NextResponse.json(await mockAttack(name));
   const step = new URL(req.url).searchParams.get("step"); // kill-oracle: "probe" | "resume"
   if (step !== null && (name !== "kill-oracle" || (step !== "probe" && step !== "resume"))) return NextResponse.json({ error: "unknown step" }, { status: 400 });
-  // Steps still need the token; they get their own cooldown key so the UI's launch → probe → resume sequence is not blocked.
-  const blocked = guard(req, step ? `${name}:${step}` : name);
-  if (blocked) return NextResponse.json({ error: blocked }, { status: 429 });
+
+  const denied = checkToken(req);
+  if (denied) return NextResponse.json({ error: denied.error }, { status: denied.status });
+  // Cross-instance cooldown before any NEWS post or hedger tx. Resume is exempt: it undoes our own halt, which is
+  // normally the latest NEWS, and blocking it would leave the benchmark halted.
+  if (step !== "resume") {
+    let ts: string | null;
+    try { ts = await latestNewsTs(); } catch (e) { return fail("cooldown read", e, "cannot read the NEWS topic to check the cooldown; nothing sent"); }
+    const busy = newsCooldown(ts);
+    if (busy) return NextResponse.json({ error: busy.error }, { status: busy.status });
+  }
+  // Steps get their own per-instance cooldown key so the UI's launch → probe → resume sequence is not blocked.
+  const cooling = takeCooldown(step ? `${name}:${step}` : name);
+  if (cooling) return NextResponse.json({ error: cooling.error }, { status: cooling.status });
+
   try {
     switch (name) {
       case "headline": return NextResponse.json({ launched: await launchHeadline() });
@@ -25,9 +47,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ name: string }
         if (step === "resume") return NextResponse.json({ launched: await resumeOracle() });
         return NextResponse.json({ launched: await launchKillOracle() });
       case "oversize": { const o = await launchOversize(); return NextResponse.json({ launched: o, outcome: oversizeOutcome(o) }); }
-      default: return NextResponse.json({ error: "unknown attack" }, { status: 404 });
     }
   } catch (e) {
-    return NextResponse.json({ error: String(e).slice(0, 300) }, { status: 502 });
+    return fail(`${name}${step ? `:${step}` : ""}`, e, "attack failed; see server logs");
   }
 }

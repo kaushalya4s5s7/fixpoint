@@ -27,6 +27,12 @@ async function waitForMessage(mirror: string, topic: string, seq: bigint) {
   return null;
 }
 
+/** Consensus timestamp of the latest NEWS message (the shared attack clock), or null if the topic is empty. Throws on a mirror error. */
+export async function latestNewsTs(): Promise<string | null> {
+  const c = cfg();
+  return (await readLatest(c.MIRROR_URL, c.TOPIC_NEWS, 1)).at(-1)?.consensusTs ?? null;
+}
+
 export const launchHeadline = () => news({ type: "HEADLINE", headline: HEADLINE });
 export const launchBadVenue = () => news({ type: "INJECT", venue: "binance", apr: -3, ttlS: 600 });
 export const launchKillOracle = () => news({ type: "CONTROL", target: "benchmark", action: "halt", ttlS: 900 });

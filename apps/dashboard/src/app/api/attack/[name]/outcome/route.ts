@@ -12,7 +12,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ name: string }>
   if (isMock() || !since) return NextResponse.json({ status: "pending", detail: "no launch timestamp", links: [] });
   let raw;
   try { raw = await readRaw(); }
-  catch (e) { return NextResponse.json({ status: "pending", detail: `mirror read failed, retrying: ${String(e).slice(0, 200)}`, links: [] }); } // keep the UI polling
+  catch (e) {
+    console.error("[attack outcome] mirror read:", e); // full detail stays in the server log
+    return NextResponse.json({ status: "pending", detail: "mirror read failed, retrying", links: [] }); // keep the UI polling
+  }
   if (name === "headline") return NextResponse.json(headlineOutcome(since, buildFeed(raw, false).decisions.filter((d) => d.agent === "market-maker")));
   if (name === "bad-venue") return NextResponse.json(badVenueOutcome(since, "binance", rateViews(raw)));
   return NextResponse.json({ error: "no polled outcome for this attack" }, { status: 400 });
