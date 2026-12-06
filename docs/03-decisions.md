@@ -28,6 +28,8 @@ Each entry: decision · why · what we gave up. Change an entry here before chan
 
 ## D7 · The benchmark has no LLM
 - **Why:** "the oracle is the contract". The reference rate must be reproducible by anyone from venue data plus the rule.
+- **Amendment (interfaces-v1.1), outlier band:** `MAD_FLOOR_APR` default 0.01 -> 0.10, so the band is `OUTLIER_MAD x MAD_FLOOR_APR` = 0.5 APR, equal to `MAX_JUMP_APR`. A W3 review measured real cross-venue dispersion over Jul-Oct 2025 (binance/bybit/hyperliquid, 8h): deviation from the median is p90 0.117, p95 0.21, p99 0.45 APR. With the old floor (band 0.05 APR) a real venue was flagged 23% of the time, and with one of 4 venues down the benchmark was DEGRADED 36% of the time. With the new floor those are about 1% and 1.6%, and a -3 APR bad print is still rejected by a wide margin.
+- **Gave up:** a tighter band that also rejected honest venues.
 
 ## D8 · Collateral = fUSD, an HTS test token we mint
 - **Why:** testnet USDC liquidity on Hedera is unreliable, and an HTS token lets us use HIP-336 allowances natively.
