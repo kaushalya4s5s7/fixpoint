@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
-import { apr, CAPS, deployFixture } from "./fixture";
+import { apr, CAPS, deployFixture, nowPeriod, quote, readyFixture, sign, toPeriod, U } from "./fixture";
 
 describe("rates", () => {
   it("only the benchmark posts, and hcsSeq must be non-zero", async () => {
@@ -30,5 +30,41 @@ describe("rates", () => {
     expect(await fx.swap.isFresh()).to.equal(true);
     await time.increase(Number(CAPS.staleAfter) + 1);
     expect(await fx.swap.isFresh()).to.equal(false);
+  });
+
+  describe("I2 / D28: periods are tied to time", () => {
+    it("rejects a period beyond currentPeriod + 1 until the clock reaches it", async () => {
+      const fx = await loadFixture(deployFixture);
+      const cur = await nowPeriod();
+      await expect(fx.swap.connect(fx.bench).postRate(cur + 2n, apr(0.1), 1))
+        .to.be.revertedWithCustomError(fx.swap, "WrongPeriod").withArgs(cur + 1n, cur + 2n);
+      await expect(fx.swap.connect(fx.bench).postRateJump(cur + 5n, apr(0.1), 1))
+        .to.be.revertedWithCustomError(fx.swap, "WrongPeriod").withArgs(cur + 1n, cur + 5n);
+      await fx.swap.connect(fx.bench).postRate(cur + 1n, apr(0.1), 1); // one ahead is allowed (boundary skew)
+      await toPeriod(cur + 1n);
+      await fx.swap.connect(fx.bench).postRate(cur + 2n, apr(0.1), 2);
+    });
+    it("rejects a far-future period that would overflow the next-period arithmetic", async () => {
+      const fx = await loadFixture(deployFixture);
+      const max = 2n ** 64n - 1n;
+      await expect(fx.swap.connect(fx.bench).postRate(max, apr(0.1), 1)).to.be.revertedWithCustomError(fx.swap, "WrongPeriod");
+    });
+    it("requiredIM lapses GRACE_PERIODS after a swap's end, so a dead oracle cannot lock margin", async () => {
+      const fx = await loadFixture(readyFixture);
+      expect(await fx.swap.GRACE_PERIODS()).to.equal(12);
+      const q = await quote(fx); // start p0+1, 12 periods → end p0+13
+      await fx.swap.connect(fx.taker).open(q, await sign(fx, q), 100_000n * U, 1);
+      const end = fx.p0 + 13n;
+      const im = await fx.swap.requiredIM(fx.taker.address);
+      expect(im).to.be.greaterThan(0);
+      await toPeriod(end + 11n); // oracle dead: nothing posted or settled
+      expect(await fx.swap.requiredIM(fx.taker.address)).to.equal(im);
+      await toPeriod(end + 12n);
+      expect(await fx.swap.requiredIM(fx.taker.address)).to.equal(0);
+      expect(await fx.swap.requiredIM(fx.mm.address)).to.equal(0);
+      const m = await fx.swap.margin(fx.taker.address);
+      await fx.swap.connect(fx.taker).withdraw(m);
+      expect(await fx.swap.margin(fx.taker.address)).to.equal(0);
+    });
   });
 });

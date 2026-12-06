@@ -16,7 +16,7 @@ describe("open", () => {
     const fx = await loadFixture(readyFixture);
     const q = await quote(fx);
     await expect(fx.swap.connect(fx.taker).open(q, await sign(fx, q), 100_000n * U, 42))
-      .to.emit(fx.swap, "Opened").withArgs(1, fx.taker.address, fx.mm.address, 0, 100_000n * U, apr(0.10), 101, 12, 42);
+      .to.emit(fx.swap, "Opened").withArgs(1, fx.taker.address, fx.mm.address, 0, 100_000n * U, apr(0.10), fx.p0 + 1n, 12, 42);
     const s = await fx.swap.getSwap(1);
     expect(s.receiver).to.equal(fx.taker.address);
     expect(s.payer).to.equal(fx.mm.address);
@@ -38,7 +38,7 @@ describe("open", () => {
     ["QuoteExpired", async (fx) => { const q = await quote(fx, { expiry: 1n }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
     ["ExceedsQuoteSize", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q), q.maxNotional + 1n, 1]; }],
     ["ExceedsQuoteSize", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q), 0n, 1]; }],
-    ["WrongStartPeriod", async (fx) => { const q = await quote(fx, { startPeriod: 100n }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
+    ["WrongStartPeriod", async (fx) => { const q = await quote(fx, { startPeriod: fx.p0 }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
     ["WrongStartPeriod", async (fx) => { const q = await quote(fx, { tenorPeriods: 0n }); return [q, await sign(fx, q), MIN_NOTIONAL, 1]; }],
     ["BadSignature", async (fx) => { const q = await quote(fx); return [q, await sign(fx, q, fx.other), MIN_NOTIONAL, 1]; }],
     ["BadSignature", async (fx) => { const q = await quote(fx); const sig = await sign(fx, q); return [{ ...q, fixedAprWad: apr(0.2) }, sig, MIN_NOTIONAL, 1]; }],

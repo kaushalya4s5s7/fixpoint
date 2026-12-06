@@ -22,6 +22,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
     uint256 public constant MAX_LIVE_PER_TAKER = 8;   // D27
     uint256 public constant MIN_NOTIONAL = 100e6;     // 100 fUSD (D27): no dust fills
     uint256 public constant MAX_NOTIONAL = 1e18;      // explicit bound before the int casts (D27, M6)
+    uint64 public constant GRACE_PERIODS = 12;        // IM lapses this many periods after a swap's end (D28)
     int64 internal constant HTS_SUCCESS = 22;
     bytes32 public constant QUOTE_TYPEHASH = keccak256(
         "Quote(address mm,uint8 side,int256 fixedAprWad,uint256 maxNotional,uint64 tenorPeriods,uint64 startPeriod,uint64 expiry,uint256 nonce)"
@@ -62,6 +63,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
     constructor(address collateral_, address benchmark_, address mm_, address approver_, uint64 periodSeconds_, Caps memory caps_)
         EIP712("Fixpoint", "1")
     {
+        require(periodSeconds_ > 0, "periodSeconds = 0");
         _collateral = IERC20(collateral_);
         _owner = msg.sender;
         _benchmark = benchmark_;
@@ -86,8 +88,10 @@ contract FundingSwap is IFundingSwap, EIP712 {
     function _post(uint64 period, int256 aprWad, uint64 hcsSeq, bool jump) internal {
         if (msg.sender != _benchmark) revert NotBenchmark();
         if (hcsSeq == 0) revert MissingDecision();
+        uint64 maxPeriod = _currentPeriod() + 1; // shared currentPeriod + 1 for boundary skew (D28)
+        if (period > maxPeriod) revert WrongPeriod(maxPeriod, period);
         if (_anyRate) {
-            if (period <= _lastPeriod) revert WrongPeriod(_lastPeriod + 1, period);
+            if (period <= _lastPeriod) revert WrongPeriod(_lastPeriod == type(uint64).max ? _lastPeriod : _lastPeriod + 1, period);
             if (!jump) {
                 int256 d = _absInt(aprWad - _rates[_lastPeriod].aprWad);
                 if (d > _caps.maxJumpWad) revert JumpTooLarge(d, _caps.maxJumpWad);
@@ -125,9 +129,11 @@ contract FundingSwap is IFundingSwap, EIP712 {
     /// IM = Σ notional × remainingPeriods × periodSeconds / YEAR × stressMoveWad / WAD over the account's live swaps.
     function requiredIM(address account) public view returns (uint256 total) {
         uint64 cursor = _anySettled ? _lastSettled + 1 : 0;
+        uint256 nowP = _currentPeriod();
         for (uint256 i = 0; i < _live.length; i++) {
             Swap storage s = _swaps[_live[i]];
             if (s.receiver != account && s.payer != account) continue;
+            if (uint256(s.endPeriod) + GRACE_PERIODS <= nowP) continue; // dead oracle: IM lapses (D28)
             uint64 from = s.startPeriod > cursor ? s.startPeriod : cursor;
             if (s.endPeriod <= from) continue;
             total += (s.notional * uint256(s.endPeriod - from) * _periodSeconds * _caps.stressMoveWad) / (YEAR * WAD);
@@ -308,6 +314,10 @@ contract FundingSwap is IFundingSwap, EIP712 {
     /// DV01 in fUSD units per 1bp: |Σ notional × periods| × periodSeconds / YEAR / 1e4
     function _dv01(int256 notionalPeriods) internal view returns (uint256) {
         return (_absU(notionalPeriods) * _periodSeconds) / YEAR / 1e4;
+    }
+    /// Same as shared `currentPeriod(now, periodSeconds)`.
+    function _currentPeriod() internal view returns (uint64) {
+        return uint64(block.timestamp / _periodSeconds);
     }
     function _absInt(int256 x) internal pure returns (int256) { return x < 0 ? -x : x; }
     function _absU(int256 x) internal pure returns (uint256) { return uint256(x < 0 ? -x : x); }
