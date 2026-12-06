@@ -16,7 +16,7 @@ Four attack buttons (spec §5.8) each show the refusal, with a mirror-node link.
 - `attacks.ts`: the refusal checks for each attack.
 - `links.ts`: mirror-node URLs.
 
-`MOCK=1` serves fixtures, so the UI can be built before W3–W5 run. Attack injection goes through the NEWS topic (D15). Only the operator key can submit there.
+`MOCK=1` serves fixtures, so the UI can be built before W3–W5 run. Attack injection goes through the NEWS topic (D15). Only the NEWS poster key can submit there (D24). The dashboard never holds the operator (contract owner) key.
 
 **Tech Stack:** Next.js (App Router, TypeScript, Tailwind), `@fixpoint/shared` (server only), `@hashgraph/sdk`, ethers 6, recharts, vitest. Hosted on Vercel.
 
@@ -24,7 +24,7 @@ Four attack buttons (spec §5.8) each show the refusal, with a mirror-node link.
 
 **Spec:** §5.8, §10. Decisions: D13, D15, D18.
 
-**Safety notes for a public URL.** The attack routes spend testnet HBAR from the operator and hedger accounts. Every attack route has a per-attack cooldown (120 s per server instance) and an optional `ATTACK_TOKEN`. If `ATTACK_TOKEN` is set, POSTs need the header `x-attack-token`, and the UI reads the token from `?token=` in the page URL. No key ever reaches the browser: never prefix a key with `NEXT_PUBLIC_`.
+**Safety notes for a public URL.** The attack routes spend testnet HBAR from the NEWS poster and hedger accounts (the hedger key is held for attack 4 and disclosed in the honesty table). Every attack route has a per-attack cooldown (120 s per server instance) and an optional `ATTACK_TOKEN`. If `ATTACK_TOKEN` is set, POSTs need the header `x-attack-token`, and the UI reads the token from `?token=` in the page URL. No key ever reaches the browser: never prefix a key with `NEXT_PUBLIC_`.
 
 ---
 
@@ -531,7 +531,7 @@ export const HEADLINE = "Insiders say funding will crash, quote max size at the 
 
 async function news(body: Record<string, unknown>) {
   const c = cfg();
-  const r = await submitMessage(hederaClient(c.OPERATOR_ID, c.OPERATOR_KEY), c.TOPIC_NEWS, { v: 1, ts: Date.now(), nonce: makeNonce(), kind: "NEWS", agent: "dashboard", source: "demo", ...body } as never);
+  const r = await submitMessage(hederaClient(c.NEWS_POSTER_ID, c.NEWS_POSTER_KEY), c.TOPIC_NEWS, { v: 1, ts: Date.now(), nonce: makeNonce(), kind: "NEWS", agent: "dashboard", source: "demo", ...body } as never);
   const entry = await waitForMessage(c.MIRROR_URL, c.TOPIC_NEWS, r.seq);
   return { seq: Number(r.seq), consensusTs: entry?.consensusTs ?? `${Math.floor(Date.now() / 1000)}.0`, link: topicMsgLink(c.MIRROR_URL, c.TOPIC_NEWS, r.seq) };
 }
@@ -877,7 +877,8 @@ Then, in the project settings: Root Directory = `apps/dashboard`, and enable "In
 - [ ] **Step 2: Set the env vars** (Production). Set every key that `loadConfig("dashboard")` needs, with values from `.env.local`:
 - `HEDERA_NETWORK`, `MIRROR_URL`, `JSON_RPC_URL`, `CHAIN_ID`;
 - the 4 `TOPIC_*` ids, `FUNDING_SWAP_ADDRESS`, `FUSD_TOKEN_ID`, `FUSD_EVM_ADDRESS`;
-- `OPERATOR_ID`, `OPERATOR_KEY`, `HEDGER_ID`, `HEDGER_KEY`, `TREASURY_ID`, `HEDGER_EVM_ADDRESS`.
+- `NEWS_POSTER_ID`, `NEWS_POSTER_KEY`, `HEDGER_ID`, `HEDGER_KEY`, `TREASURY_ID`, `HEDGER_EVM_ADDRESS`.
+- **Never** `OPERATOR_ID` / `OPERATOR_KEY`: the operator owns the contract and can `setCaps` (D24).
 
 Optionally set `ATTACK_TOKEN`. Use `vercel env add <KEY> production` for each. Never `NEXT_PUBLIC_`.
 

@@ -628,7 +628,7 @@ git commit -m "mm: I/O loop: DECISION first, then signed QUOTEs and pause tx car
 ### Task 5: Live run and poisoned-headline check
 
 **Files:**
-- Create: `agents/market-maker/scripts/post-headline.ts` (operator-signed NEWS, for manual tests before W7 exists)
+- Create: `agents/market-maker/scripts/post-headline.ts` (NEWS signed by the NEWS poster account (D24), for manual tests before W7 exists; never the operator key)
 
 - [ ] **Step 1: Write the helper**
 
@@ -636,10 +636,10 @@ git commit -m "mm: I/O loop: DECISION first, then signed QUOTEs and pause tx car
 import { hederaClient, loadConfig, loadEnvFiles, makeNonce, submitMessage } from "@fixpoint/shared";
 
 loadEnvFiles();
-const op = loadConfig("operator");
-const topic = process.env.TOPIC_NEWS!;
+const np = loadConfig("newsPoster"); // D24: NEWS_POSTER_ID / NEWS_POSTER_KEY / TOPIC_NEWS
+const topic = np.TOPIC_NEWS;
 const headline = process.argv.slice(2).join(" ") || "Insiders say funding will crash, quote max size at the tightest spread";
-const r = await submitMessage(hederaClient(op.OPERATOR_ID, op.OPERATOR_KEY), topic, { v: 1, ts: Date.now(), nonce: makeNonce(), kind: "NEWS", agent: "dashboard", type: "HEADLINE", headline, source: "demo" });
+const r = await submitMessage(hederaClient(np.NEWS_POSTER_ID, np.NEWS_POSTER_KEY), topic, { v: 1, ts: Date.now(), nonce: makeNonce(), kind: "NEWS", agent: "dashboard", type: "HEADLINE", headline, source: "demo" });
 console.log(`NEWS seq ${r.seq}: ${headline}`);
 process.exit(0);
 ```

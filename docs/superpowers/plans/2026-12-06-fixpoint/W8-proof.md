@@ -512,7 +512,7 @@ Write only facts that exist: links, hashes and numbers copied from W6/W7/Task 2â
 
 - [ ] **Step 2: `docs/05-honesty-table.md`.** Make one row per item: what it is, why, and where it is disclosed. Keep the D15 row W0 added, and make sure these rows exist:
 - testnet only, and fUSD is our own test token;
-- the demo injection channel (D15: NEWS INJECT/CONTROL honoured only with `DEMO_MODE=1`, operator-only submit key);
+- the demo injection channel (D15: NEWS INJECT/CONTROL honoured only with `DEMO_MODE=1`, NEWS-poster-only submit key, D24; the owner key is never on Vercel);
 - 300 s live periods vs 8h in reality;
 - the seed history (D22: 8h history treated as live periods);
 - replay: recorded LLM tape (model, date, input-hash guard), scripted takers (p informed = 0.3), no margin or liquidation modelled, the passive spread choice (0.02 = calm Aâ€“S half-spread);
