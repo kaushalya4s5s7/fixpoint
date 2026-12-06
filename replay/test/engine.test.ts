@@ -1,0 +1,102 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import type { MmPerceptionRaw } from "@fixpoint/quant";
+import { sha256Hex } from "@fixpoint/shared";
+import { runReplay } from "../src/engine";
+import { tapePerceiver, TapeMismatchError, type Tape } from "../src/tape";
+import type { ReplayConfig, VenueSeries } from "../src/types";
+
+const H = 28_800;
+const T0 = 1_750_000_000 - (1_750_000_000 % H);
+// Synthetic: 3 venues, calm sine, a crash to −150% APR at k=230..235, then recovery.
+const rateAt = (k: number) => (k >= 230 && k < 236 ? -1.5 : 0.1 + 0.05 * Math.sin(k / 9)) / 1095;
+const venue = (id: string, wobble: number): VenueSeries => ({ id, rows: Array.from({ length: 290 }, (_, k) => ({ ts: T0 + k * H, rate: rateAt(k) * (1 + wobble), intervalH: 8 })) });
+const VENUES = [venue("a", 0), venue("b", 0.01), venue("c", -0.01)];
+const CFG: ReplayConfig = {
+  warmupStartS: T0, windowStartS: T0 + 200 * H, windowEndS: T0 + 270 * H, periodSeconds: H, nPeriods: 9,
+  bench: { venueStaleSeconds: 32_400, minVenues: 3, outlierMad: 5, madFloorApr: 0.01, maxJumpApr: 0.5, jumpConfirmTolApr: 0.1 },
+  quote: { gamma: 0.5, k: 50, minHalfSpread: 0.01, baseSize: 10_000, invBuffer: 0.1, periodSeconds: H, lookback: 540 },
+  caps: { maxInventory: 100_000, maxDv01: 1_000 }, passiveHalfSpread: 0.02,
+  takers: { perPeriod: 4, pInformed: 0.3, pNoiseTrade: 0.5, notional: 10_000 }, takerSeed: 20251010,
+  minPauseSeconds: H, headlineWindowS: 86_400, model: "test",
+};
+const panicNearCrash = async (ts: number): Promise<MmPerceptionRaw | null> =>
+  ts >= T0 + 229 * H && ts < T0 + 240 * H ? { regime: "panic", spreadMultiplier: 3, sizeMultiplier: 0.2, pause: ts < T0 + 232 * H, reason: "crash" } : { regime: "calm", spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "calm" };
+
+describe("runReplay", () => {
+  it("is deterministic (same inputs → same hash)", async () => {
+    const a = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
+    const b = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
+    expect(a.hash).toBe(b.hash);
+    expect(a.hash).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+  it("matches the golden hash (UPDATE_GOLDEN=1 rewrites it after an intended change)", async () => {
+    const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
+    const p = path.join(import.meta.dirname, "golden.hash");
+    if (process.env.UPDATE_GOLDEN === "1" || !fs.existsSync(p)) fs.writeFileSync(p, r.hash + "\n");
+    expect(r.hash).toBe(fs.readFileSync(p, "utf8").trim());
+  });
+  it("records both MMs per period; no trades in no-rate periods; all swaps run off", async () => {
+    const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
+    expect(r.periods.length).toBeGreaterThan(70);
+    for (const p of r.periods.filter((x) => x.apr === null)) { expect(p.passive.fills).toBe(0); expect(p.agent.fills).toBe(0); }
+    expect(r.periods.some((p) => p.agent.decision === "PAUSE")).toBe(true);
+    expect(r.summary.passive.openAtEnd).toBe(0);
+    expect(r.summary.agent.openAtEnd).toBe(0);
+  });
+  it("lifts its own pause once the LLM stops asking and MIN_PAUSE has passed (pausedByMm + pausedSinceS reach decideMm)", async () => {
+    const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
+    const decisions = r.periods.map((p) => p.agent.decision);
+    const pauseAt = decisions.indexOf("PAUSE");
+    const unpauseAt = decisions.indexOf("UNPAUSE");
+    expect(pauseAt).toBeGreaterThanOrEqual(0);
+    expect(unpauseAt).toBeGreaterThan(pauseAt);
+    const skips = r.periods.map((p) => p.agent.skip);
+    expect(skips).not.toContain("pause-origin-unknown");
+    expect(skips).not.toContain("owner-paused");
+    // While paused the agent publishes nothing and nothing fills; the row says it is paused.
+    for (const p of r.periods.slice(pauseAt, unpauseAt + 1)) { expect(p.agent.bid).toBeNull(); expect(p.agent.ask).toBeNull(); expect(p.agent.fills).toBe(0); }
+    for (const p of r.periods.slice(pauseAt, unpauseAt)) expect(p.agent.paused).toBe(true);
+    expect(r.periods[unpauseAt]!.agent.paused).toBe(false);
+    // After the unpause it quotes again.
+    expect(r.periods.slice(unpauseAt + 1).some((p) => p.agent.decision === "QUOTE")).toBe(true);
+  });
+  it("an LLM asking to tighten cannot make the agent quote tighter than calm", async () => {
+    const tighten = async () => ({ regime: "calm" as const, spreadMultiplier: 0.01, sizeMultiplier: 10, pause: false, reason: "tighten" });
+    const calm = async () => ({ regime: "calm" as const, spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "calm" });
+    const a = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, tighten);
+    const b = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, calm);
+    expect(a.summary.agent).toEqual(b.summary.agent);
+  });
+  it("a broken LLM (null) gives the cautious default: wider, smaller quotes than calm", async () => {
+    const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, async () => null);
+    const q = r.periods.find((p) => p.agent.decision === "QUOTE")!;
+    expect(q.agent.spreadMult).toBe(1.5);
+    expect(q.agent.sizeMult).toBe(0.5);
+  });
+});
+
+describe("tapePerceiver", () => {
+  it("replays recorded raw output only when the prompt input hash matches", async () => {
+    const raw = { regime: "calm" as const, spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "r" };
+    const tape: Tape = { model: "m", recordedAt: "x", entries: { "100": { inputHash: sha256Hex("hello"), raw, error: null } } };
+    const p = tapePerceiver(tape, { allowMissing: false });
+    expect(await p(100, "hello")).toEqual(raw);
+    await expect(p(100, "changed")).rejects.toBeInstanceOf(TapeMismatchError);
+    await expect(p(200, "x")).rejects.toThrow(/no tape entry/);
+    expect(await tapePerceiver(tape, { allowMissing: true })(200, "x")).toBeNull();
+  });
+  it("a tape recorded from one run replays it exactly, and a changed headline stops the replay", async () => {
+    const tape: Tape = { model: "m", recordedAt: "x", entries: {} };
+    const recorded = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, async (ts, input) => {
+      const raw = await panicNearCrash(ts);
+      tape.entries[String(ts)] = { inputHash: sha256Hex(input), raw, error: null };
+      return raw;
+    });
+    const replayed = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, tapePerceiver(tape, { allowMissing: false }));
+    expect(replayed.hash).toBe(recorded.hash);
+    const headlines = [{ ts: T0 + 210 * H - 60, text: "a headline the tape never saw", url: "https://example.invalid" }];
+    await expect(runReplay({ venues: VENUES, headlines, cfg: CFG }, tapePerceiver(tape, { allowMissing: false }))).rejects.toBeInstanceOf(TapeMismatchError);
+  });
+});

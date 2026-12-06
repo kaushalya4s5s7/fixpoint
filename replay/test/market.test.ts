@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mulberry32 } from "@fixpoint/quant";
-import { Book, MAX_LIVE_PER_TAKER, MIN_NOTIONAL } from "../src/book";
+import { Book, MAX_LIVE, MAX_LIVE_PER_TAKER, MIN_NOTIONAL } from "../src/book";
 import { passiveQuotes } from "../src/passive";
 import { drawTakers, takerChoice } from "../src/takers";
 
@@ -45,6 +45,26 @@ describe("Book hardened contract limits", () => {
     expect(b.canOpen(0, 1_000, 1, caps, 28_800, 8)).toBe(true);
     b.settle(0, 0.1, DT);
     expect(b.canOpen(0, 1_000, 1, caps, 28_800, 7)).toBe(true);
+  });
+});
+
+describe("Book contract-wide limits", () => {
+  const caps = { maxInventory: 1e9, maxDv01: 1e9 };
+  it("caps all live swaps at MAX_LIVE (32), whatever the taker", () => {
+    const b = new Book();
+    for (let k = 0; k < MAX_LIVE; k++) b.open({ side: k % 2 === 0 ? 0 : 1, notional: 1_000, K: 0.1, start: 0, tenor: 1, taker: k });
+    expect(MAX_LIVE).toBe(32);
+    expect(b.canOpen(0, 1_000, 1, caps, 28_800, 999)).toBe(false);
+    expect(b.canOpen(0, 1_000, 1, caps, 28_800)).toBe(false);
+    b.settle(0, 0.1, DT);
+    expect(b.canOpen(0, 1_000, 1, caps, 28_800, 999)).toBe(true);
+  });
+  it("allows a fill that strictly reduces risk even above a cap (D29 M5)", () => {
+    const b = new Book();
+    b.open({ side: 0, notional: 60_000, K: 0.1, start: 0, tenor: 9 }); // inventory 60k, above a 50k cap
+    const tight = { maxInventory: 50_000, maxDv01: 1e9 };
+    expect(b.canOpen(1, 5_000, 9, tight, 28_800)).toBe(true);  // 55k < 60k: reduces
+    expect(b.canOpen(0, 1_000, 9, tight, 28_800)).toBe(false); // 61k: grows
   });
 });
 
