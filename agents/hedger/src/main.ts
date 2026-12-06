@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { HedgerPerceptionRaw } from "@fixpoint/quant";
 import {
   evmWallet, fitDecision, fundingSwap, fusdToUnits, GAS, hederaClient, loadConfig, loadEnvFiles, makeNonce, quoteDomain,
-  readLatest, readTopic, revertName, submitMessage, type DecisionMsg, type TopicEntry,
+  readLatest, readTopic, revertName, submitMessage, tsToNanos, type DecisionMsg, type TopicEntry,
 } from "@fixpoint/shared";
 import { decideHedge, type HedgeDecision, type HedgeState } from "./decide";
 import { topUpMargin } from "./fund";
@@ -22,7 +22,21 @@ export interface HedgerDeps {
   schedule: (notionalUnits: bigint, decisionSeq: bigint) => Promise<string>;
   log: (event: string, data?: Record<string, unknown>) => void;
 }
-const SCHEDULE_WAIT_S = 1800;
+export const SCHEDULE_WAIT_S = 1800;
+
+/**
+ * Minor 1: after a restart, resume the co-sign wait from the newest SCHEDULE DECISION this hedger account paid for
+ * (payer check: only the hedger's own messages count). Returns the unix second until which no new schedule is made, or 0.
+ */
+export function pendingScheduleFrom(entries: readonly TopicEntry[], hedgerId: string, nowS: number): number {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!;
+    if (e.payer !== hedgerId || e.msg?.kind !== "DECISION" || e.msg.agent !== "hedger" || e.msg.decision !== "SCHEDULE") continue;
+    const until = Number(tsToNanos(e.consensusTs) / 1_000_000_000n) + SCHEDULE_WAIT_S;
+    return until > nowS ? until : 0;
+  }
+  return 0;
+}
 
 /**
  * Envelope + fitDecision + submit. fitDecision throws when the DECISION cannot be made valid or small enough;
@@ -132,7 +146,11 @@ async function main() {
     schedule: (units, seq) => scheduleLargeApproval(client, { contract: cfg.FUNDING_SWAP_ADDRESS, taker: wallet.address, notionalUnits: units, decisionSeq: seq, approverId: cfg.HUMAN_APPROVER_ID, ttlS: SCHEDULE_WAIT_S }),
     log,
   };
-  const s = { pendingScheduleUntil: 0 };
+  let pendingScheduleUntil = 0;
+  try { pendingScheduleUntil = pendingScheduleFrom(await readLatest(cfg.MIRROR_URL, cfg.TOPIC_DECISIONS, 100), cfg.HEDGER_ID, Math.floor(Date.now() / 1000)); }
+  catch (e) { log("decisions_read_failed", { error: String(e).slice(0, 200) }); }
+  if (pendingScheduleUntil) log("awaiting_cosign_from_previous_run", { until: pendingScheduleUntil });
+  const s = { pendingScheduleUntil };
   for (;;) {
     try { await tick(deps, s); } catch (e) { log("tick_error", { error: String(e) }); } // gather/mirror/RPC failure: no DECISION, no action
     await new Promise((r) => setTimeout(r, cfg.HEDGER_TICK_SECONDS * 1000));

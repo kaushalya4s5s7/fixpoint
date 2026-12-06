@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MessageTooLarge } from "@fixpoint/shared";
-import { makeOpen, makeSubmitDecision, parseSeedHistory, tick, type HedgerDeps } from "../src/main";
+import { makeOpen, makeSubmitDecision, pendingScheduleFrom, SCHEDULE_WAIT_S, parseSeedHistory, tick, type HedgerDeps } from "../src/main";
 import type { HedgeDecision } from "../src/decide";
 
 const decision = (type: "open" | "schedule" | null): HedgeDecision => ({
@@ -106,5 +106,19 @@ describe("makeOpen (margin top-up only after a HEDGE DECISION, D13 amendment)", 
     expect(await open(best, 7n, 31n)).toBe("0xh");
     expect(send).toHaveBeenCalledWith(best, 7n, 31n);
     expect(logs).toContain("topup_failed");
+  });
+});
+
+describe("pendingScheduleFrom (restart does not re-schedule while a co-sign is pending)", () => {
+  const dec = (seq: number, tsS: number, decision: string, agent = "hedger", payer = "0.0.9") =>
+    ({ seq: BigInt(seq), consensusTs: `${tsS}.5`, payer, msg: { kind: "DECISION", agent, decision } }) as any;
+  it("uses the newest hedger SCHEDULE paid by the hedger account", () => {
+    const es = [dec(1, 1000, "SCHEDULE"), dec(2, 1500, "SCHEDULE"), dec(3, 1600, "QUOTE", "market-maker", "0.0.4"), dec(4, 1700, "SCHEDULE", "hedger", "0.0.666")];
+    expect(pendingScheduleFrom(es, "0.0.9", 1600)).toBe(1500 + SCHEDULE_WAIT_S);
+  });
+  it("an expired wait or no SCHEDULE gives 0", () => {
+    expect(pendingScheduleFrom([dec(1, 1000, "SCHEDULE")], "0.0.9", 1000 + SCHEDULE_WAIT_S)).toBe(0);
+    expect(pendingScheduleFrom([dec(1, 1000, "HEDGE")], "0.0.9", 1001)).toBe(0);
+    expect(pendingScheduleFrom([], "0.0.9", 1)).toBe(0);
   });
 });
