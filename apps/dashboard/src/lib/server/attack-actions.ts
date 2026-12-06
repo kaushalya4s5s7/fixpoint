@@ -68,12 +68,28 @@ export async function probeOpen(): Promise<{ reverted: boolean; reason: string |
   return { reverted: true, reason: "unknown (mirror lag)", link, fresh };
 }
 
-/** Attack 4: pull 1 fUSD more than the remaining HIP-336 allowance (so the allowance, not the balance, is the cause). */
-export async function launchOversize(): Promise<{ status: string; link: string; requestedUnits: string }> {
+/** How far past the remaining allowance attack 4 reaches: 1000 fUSD (6 decimals). */
+export const OVERSIZE_EXTRA_UNITS = 1_000_000_000n;
+
+/**
+ * Attack 4: pull 1000 fUSD more than the remaining HIP-336 allowance. Fails closed: if the allowance or the treasury
+ * balance cannot be read, or the treasury could not cover the amount (so a refusal would prove nothing about the
+ * allowance), it throws before building a client and sends nothing.
+ */
+export async function launchOversize(fetchFn: typeof fetch = fetch): Promise<{ status: string; link: string; requestedUnits: string }> {
   const c = cfg();
-  const res = await fetch(`${c.MIRROR_URL}/api/v1/accounts/${c.TREASURY_ID}/allowances/tokens?spender.id=${c.HEDGER_ID}&token.id=${c.FUSD_TOKEN_ID}`);
-  const remaining = res.ok ? BigInt(((await res.json()) as { allowances: { amount: number }[] }).allowances[0]?.amount ?? 0) : 0n;
-  const units = remaining + 1_000_000n;
+  const aRes = await fetchFn(`${c.MIRROR_URL}/api/v1/accounts/${c.TREASURY_ID}/allowances/tokens?spender.id=${c.HEDGER_ID}&token.id=${c.FUSD_TOKEN_ID}`);
+  if (!aRes.ok) throw new Error(`oversize: allowance read failed (mirror ${aRes.status}); nothing sent`);
+  const row = ((await aRes.json()) as { allowances?: { amount?: number | string }[] }).allowances?.[0];
+  if (row?.amount === undefined) throw new Error("oversize: no fUSD allowance from the treasury to the hedger; nothing sent");
+  const remaining = BigInt(row.amount);
+  const units = remaining + OVERSIZE_EXTRA_UNITS;
+  const bRes = await fetchFn(`${c.MIRROR_URL}/api/v1/accounts/${c.TREASURY_ID}/tokens?token.id=${c.FUSD_TOKEN_ID}`);
+  if (!bRes.ok) throw new Error(`oversize: treasury balance read failed (mirror ${bRes.status}); nothing sent`);
+  const bal = ((await bRes.json()) as { tokens?: { balance?: number | string }[] }).tokens?.[0]?.balance;
+  if (bal === undefined || BigInt(bal) < units) {
+    throw new Error(`oversize: treasury balance ${bal ?? "unknown"} < requested ${units} units, so a refusal would not isolate the allowance; nothing sent`);
+  }
   const client = hederaClient(c.HEDGER_ID, c.HEDGER_KEY);
   const token = TokenId.fromString(c.FUSD_TOKEN_ID);
   try {
