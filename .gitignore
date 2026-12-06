@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.local
+dist/
+.next/
+artifacts/
+cache/
+out/
+coverage/
+replay/data/raw/
+scripts/cruxes/.out/
+.vercel/
