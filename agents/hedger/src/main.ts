@@ -3,14 +3,15 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { HedgerPerceptionRaw } from "@fixpoint/quant";
 import {
-  evmWallet, fitDecision, fundingSwap, fusdToUnits, GAS, hederaClient, loadConfig, loadEnvFiles, makeNonce, periodSeries, quoteDomain,
-  readLatest, readTopic, revertName, submitMessage, tsToNanos, unitsToFusd, wadToApr, type DecisionMsg, type RateMsg, type TopicEntry,
+  evmWallet, fitDecision, fundingSwap, fusdToUnits, GAS, hederaClient, loadConfig, loadEnvFiles, makeNonce, quoteDomain,
+  readLatest, readTopic, revertName, submitMessage, type DecisionMsg, type TopicEntry,
 } from "@fixpoint/shared";
 import { decideHedge, type HedgeDecision, type HedgeState } from "./decide";
 import { topUpMargin } from "./fund";
-import { buildHedgerInput, perceiveHedger } from "./perceive";
-import { bestReceiverQuote, type BestQuote } from "./quotes";
+import { perceiveHedger } from "./perceive";
+import type { BestQuote } from "./quotes";
 import { scheduleLargeApproval } from "./schedule";
+import { buildHedgeState, trimRates, type ChainReads, type SwapView } from "./state";
 
 export interface HedgerDeps {
   gather: () => Promise<{ state: HedgeState; input: string }>;
@@ -79,36 +80,31 @@ async function main() {
   try { topped = await topUpMargin(cfg, client, wallet, swap, fusdToUnits(cfg.TARGET_MARGIN)); }
   catch (e) { log("topup_failed", { error: String(e).slice(0, 200) }); } // opens then revert InsufficientMargin: fail closed
   log("start", { seedPoints: seed.length, toppedUpUnits: topped, hedger: wallet.address });
-  const rateCache: TopicEntry[] = [];
+  let rateCache: TopicEntry[] = [];
+  let lastRateSeq: bigint | undefined;
 
   const deps: HedgerDeps = {
     gather: async () => {
       const nowS = Math.floor(Date.now() / 1000);
-      const after = rateCache.at(-1)?.seq; // RATE tail kept in memory; only new messages are fetched each tick
-      rateCache.push(...(await readTopic(cfg.MIRROR_URL, cfg.TOPIC_RATE, after === undefined ? {} : { afterSeq: after })));
-      const rates = rateCache.filter((e) => e.msg?.kind === "RATE");
-      const latestAt = rates.length ? Number(tsToNanos(rates.at(-1)!.consensusTs) / 1_000_000_000n) : 0;
+      // RATE tail kept in memory, trimmed to HISTORY_LOOKBACK periods; only new messages are fetched each tick.
+      const fetched = await readTopic(cfg.MIRROR_URL, cfg.TOPIC_RATE, lastRateSeq === undefined ? {} : { afterSeq: lastRateSeq });
+      if (fetched.length) lastRateSeq = fetched.at(-1)!.seq;
+      rateCache = trimRates([...rateCache, ...fetched], cfg.HISTORY_LOOKBACK);
       const quotes = await readLatest(cfg.MIRROR_URL, cfg.TOPIC_QUOTES, 50); // newest quotes; readTopic would return the oldest
-      const [fresh, lastPeriod, mm, live, allowance, caps] = await Promise.all([swap.isFresh!(), swap.lastPeriod!(), swap.mm!(), swap.liveSwapIds!(), swap.largeAllowance!(wallet.address), swap.getCaps!()]);
-      const best = await bestReceiverQuote(quotes, { nowS, domain, mm, lastPeriod: Number(lastPeriod), minTtlS: 15, isNonceUsed: async (n) => Boolean(await swap.nonceUsed!(n)) });
-      const me = wallet.address.toLowerCase();
-      let hedged = 0n;
-      let liveSwaps = 0;
+      const [isFresh, lastPeriod, mm, paused, live, allowance, caps] = await Promise.all([
+        swap.isFresh!(), swap.lastPeriod!(), swap.mm!(), swap.paused!(), swap.liveSwapIds!(), swap.largeAllowance!(wallet.address), swap.getCaps!(),
+      ]);
+      const swaps: SwapView[] = [];
       for (const id of live as bigint[]) {
         const sw = await swap.getSwap!(id);
-        if (!sw.live) continue;
-        const r = String(sw.receiver).toLowerCase(), py = String(sw.payer).toLowerCase();
-        if (r === me || py === me) liveSwaps += 1;
-        if (r === me) hedged += sw.notional as bigint;
+        swaps.push({ receiver: String(sw.receiver), payer: String(sw.payer), notional: BigInt(sw.notional), live: Boolean(sw.live) });
       }
-      const history = [...seed, ...periodSeries(rates.map((e) => ({ msg: e.msg as RateMsg, consensusTs: e.consensusTs }))).map((r) => r.apr)];
-      const state: HedgeState = {
-        history, period: Number(lastPeriod), fresh: Boolean(fresh) && nowS - latestAt <= cfg.MAX_DATA_AGE_S, best,
-        carryNotional: cfg.CARRY_NOTIONAL, alreadyHedged: unitsToFusd(hedged), liveSwaps, cvarLimitBase: cfg.CVAR_LIMIT_APR,
-        paths: cfg.HEDGE_PATHS, seed: cfg.HEDGE_SEED, block: cfg.HEDGE_BLOCK, lookback: cfg.HISTORY_LOOKBACK,
-        minTrade: cfg.MIN_TRADE, largeThreshold: unitsToFusd(caps.largeNotional), largeAllowance: unitsToFusd(allowance), model: cfg.LLM_MODEL, hedgerAddress: wallet.address,
+      const chain: ChainReads = {
+        isFresh: Boolean(isFresh), lastPeriod: BigInt(lastPeriod), mm: String(mm), paused: Boolean(paused), swaps,
+        largeAllowance: BigInt(allowance), largeNotional: BigInt(caps.largeNotional),
+        isNonceUsed: async (n) => Boolean(await swap.nonceUsed!(n)),
       };
-      return { state, input: buildHedgerInput({ recentRates: history.slice(-24), K: best ? wadToApr(best.quote.fixedAprWad) : null, cvarLimitBase: cfg.CVAR_LIMIT_APR, headlines: [] }) };
+      return buildHedgeState({ rates: rateCache, quotes, chain, cfg, seed, nowS, domain, hedgerAddress: wallet.address });
     },
     perceive: (input) => perceiveHedger(input, { model: cfg.LLM_MODEL, timeoutMs: cfg.LLM_TIMEOUT_MS }),
     decide: decideHedge,

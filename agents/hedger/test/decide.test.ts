@@ -6,7 +6,7 @@ const hist = Array.from({ length: 400 }, (_, i) => 0.1 + 0.15 * Math.sin(i / 5) 
 const quote = { mm: "0x" + "aa".repeat(20), side: 0 as const, fixedAprWad: 8n * 10n ** 16n, maxNotional: 80_000n * 10n ** 6n, tenorPeriods: 12n, startPeriod: 101n, expiry: 2n ** 40n, nonce: 9n };
 const base = (over: Partial<HedgeState> = {}): HedgeState => ({
   history: hist, period: 100, fresh: true, best: { quote, sig: "0x" + "11".repeat(65), quoteSeq: 3n, decisionSeq: 2 },
-  carryNotional: 100_000, alreadyHedged: 0, liveSwaps: 0, cvarLimitBase: 0, paths: 500, seed: 7, block: 4, lookback: 540,
+  carryNotional: 100_000, alreadyHedged: 0, liveSwaps: 0, mmPaused: false, cvarLimitBase: 0, paths: 500, seed: 7, block: 4, lookback: 540,
   minTrade: 1_000, largeThreshold: 50_000, largeAllowance: 0, model: "claude-sonnet-5-5", hedgerAddress: "0x" + "bb".repeat(20), ...over,
 });
 const calm = { regime: "calm" as const, cvarLimit: 0, reason: "ok" };
@@ -19,6 +19,12 @@ describe("decideHedge", () => {
   it("SKIP when stale or no quote", () => {
     expect(decideHedge(base({ fresh: false }), calm).decision.decision).toBe("SKIP");
     expect(decideHedge(base({ best: null }), calm).decision.decision).toBe("SKIP");
+  });
+  it("SKIP mm-paused when the contract is paused (open would revert MmPaused)", () => {
+    const d = decideHedge(base({ mmPaused: true, largeAllowance: 1e6 }), strict);
+    expect(d.decision.decision).toBe("SKIP");
+    expect(d.decision.action).toEqual({ reason: "mm-paused" });
+    expect(d.action).toBeNull();
   });
   it("a lower LLM limit never hedges less than the base limit", () => {
     const a = decideHedge(base({ cvarLimitBase: 0.5 }), { ...calm, cvarLimit: 0.5 });

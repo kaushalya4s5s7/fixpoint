@@ -11,6 +11,7 @@ export interface HedgeState {
   history: number[];
   period: number;
   fresh: boolean;
+  mmPaused: boolean;       // contract paused(): open reverts MmPaused
   best: BestQuote | null;
   carryNotional: number;   // fUSD
   alreadyHedged: number;   // fUSD of live RECEIVER swaps held by the hedger
@@ -40,6 +41,7 @@ export function decideHedge(s: HedgeState, raw: HedgerPerceptionRaw | null): Hed
   const skip = (why: string, quant: DecisionBody["quant"] = {}): HedgeDecision => ({ decision: body("SKIP", quant, [{ name: why, ok: false }], { reason: why }), action: null });
 
   if (!s.fresh) return skip("stale-rate");
+  if (s.mmPaused) return skip("mm-paused");
   if (!s.best) return skip("no-quote");
   const K = wadToApr(s.best.quote.fixedAprWad);
   const n = Number(s.best.quote.tenorPeriods);
