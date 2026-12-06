@@ -86,3 +86,18 @@ describe("loadConfig numeric validation (review I1)", () => {
     expect(loadConfig("verify", {}).MIRROR_URL).toBe("https://testnet.mirrornode.hedera.com");
   });
 });
+
+describe("dashboard and NEWS poster roles (review I2, D24)", () => {
+  const dash = { ...base, HEDGER_ID: "0.0.7", HEDGER_KEY: "ab".repeat(32), TREASURY_ID: "0.0.8", HEDGER_EVM_ADDRESS: "0x" + "ef".repeat(20) };
+  it("the dashboard needs the NEWS poster key, not the operator (owner) key", () => {
+    const c = loadConfig("dashboard", { ...dash, NEWS_POSTER_ID: "0.0.11", NEWS_POSTER_KEY: "cd".repeat(32) });
+    expect(c.NEWS_POSTER_ID).toBe("0.0.11");
+    expect(c).not.toHaveProperty("OPERATOR_KEY");
+    expect(() => loadConfig("dashboard", { ...dash, OPERATOR_ID: "0.0.9", OPERATOR_KEY: "ab".repeat(32) })).toThrow(/NEWS_POSTER_ID/);
+  });
+  it("newsPoster role loads only the poster account and the NEWS topic", () => {
+    const c = loadConfig("newsPoster", { NEWS_POSTER_ID: "0.0.11", NEWS_POSTER_KEY: "cd".repeat(32), TOPIC_NEWS: "0.0.1004" });
+    expect(c).toEqual({ NEWS_POSTER_ID: "0.0.11", NEWS_POSTER_KEY: "cd".repeat(32), TOPIC_NEWS: "0.0.1004" });
+    expect(() => loadConfig("newsPoster", { NEWS_POSTER_ID: "0.0.11", NEWS_POSTER_KEY: "cd".repeat(32) })).toThrow(/TOPIC_NEWS/);
+  });
+});

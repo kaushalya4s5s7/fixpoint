@@ -58,7 +58,10 @@ const Schemas = {
     MIN_TRADE: nonneg(1000), LARGE_TRADE_THRESHOLD: nonneg(50_000), TARGET_MARGIN: nonneg(20_000),
   }),
   approver: Base.extend({ HUMAN_APPROVER_ID: hederaId, HUMAN_APPROVER_KEY: hexKey }),
-  dashboard: Base.extend({ OPERATOR_ID: hederaId, OPERATOR_KEY: hexKey, HEDGER_ID: hederaId, HEDGER_KEY: hexKey, TREASURY_ID: hederaId, HEDGER_EVM_ADDRESS: evmAddr }),
+  /** D24: posts demo NEWS (headline scripts). Never the operator/owner key. */
+  newsPoster: z.object({ NEWS_POSTER_ID: hederaId, NEWS_POSTER_KEY: hexKey, TOPIC_NEWS: hederaId }),
+  /** D24: the hosted dashboard holds only the NEWS poster and hedger keys (hedger for attack 4, disclosed). Never OPERATOR_*. */
+  dashboard: Base.extend({ NEWS_POSTER_ID: hederaId, NEWS_POSTER_KEY: hexKey, HEDGER_ID: hederaId, HEDGER_KEY: hexKey, TREASURY_ID: hederaId, HEDGER_EVM_ADDRESS: evmAddr }),
   verify: z.object({ MIRROR_URL: mirrorUrl.default("https://testnet.mirrornode.hedera.com") }),
 } as const;
 
