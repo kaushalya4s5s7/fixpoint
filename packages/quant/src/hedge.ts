@@ -34,5 +34,5 @@ export function applyHedgerPerception(baseLimit: number, raw: HedgerPerceptionRa
   }
   const applied = Math.min(baseLimit, raw.cvarLimit);
   const clamps = raw.cvarLimit > baseLimit ? [{ field: "cvarLimit", proposed: raw.cvarLimit, applied: baseLimit }] : [];
-  return { regime: raw.regime, cvarLimit: applied, reason: raw.reason.slice(0, 240), fallback: false, clamps };
+  return { regime: raw.regime, cvarLimit: applied, reason: String(raw.reason).slice(0, 240), fallback: false, clamps };
 }

@@ -44,5 +44,7 @@ describe("hedge rules", () => {
     expect(raised.clamps).toEqual([{ field: "cvarLimit", proposed: 0.5, applied: 0.05 }]);
     expect(applyHedgerPerception(0.05, null)).toMatchObject({ cvarLimit: 0.05, fallback: true });
     expect(applyHedgerPerception(0.05, { regime: "calm", cvarLimit: Number.NaN, reason: "" })).toMatchObject({ cvarLimit: 0.05, fallback: true });
+    const odd = { regime: "calm", cvarLimit: 0.01, reason: 42 } as unknown as Parameters<typeof applyHedgerPerception>[1];
+    expect(applyHedgerPerception(0.05, odd).reason).toBe("42");
   });
 });
