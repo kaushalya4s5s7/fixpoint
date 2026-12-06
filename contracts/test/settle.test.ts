@@ -90,7 +90,9 @@ describe("settle", () => {
     await openOne(fx, 1_000n * U, { tenorPeriods: 2n });
     await fx.swap.settle(P);
     await post(fx, P + 10n, apr(0.05), 2);
-    await expect(fx.swap.settle(P + 10n)).to.emit(fx.swap, "Matured").withArgs(1);
+    const tx = await fx.swap.settle(P + 10n);
+    await expect(tx).to.emit(fx.swap, "Matured").withArgs(1);
+    await expect(tx).not.to.emit(fx.swap, "Settled"); // all of its periods were skipped: nothing paid (D26)
   });
 
   async function thinTaker(fx: any, deposit = 60n * U) {
@@ -193,6 +195,71 @@ describe("settle", () => {
       expect(r1.other).to.equal(0);
       expect(r2).to.deep.equal(r1);
       expect(r3).to.deep.equal(r1);
+    });
+  });
+
+  describe("M-D / D26 edge cases", () => {
+    for (const first of ["A", "B"] as const) {
+      it(`two liquidated swaps of one loser share a short close-out in ascending id (${first} opened first)`, async () => {
+        const fx = await loadFixture(readyFixture);
+        const P = fx.p0;
+        const nA = 1_000_000n * U, nB = 400_000n * U;
+        await fx.swap.connect(fx.other).deposit(82n * U);
+        await fx.swap.connect(fx.approver).approveLarge(fx.other.address, nA, 1);
+        const order = first === "A" ? [nA, nB] : [nB, nA];
+        for (const [i, n] of order.entries()) {
+          const q = await quote(fx, { nonce: BigInt(i + 1) });
+          await fx.swap.connect(fx.other).open(q, await sign(fx, q), n, 1);
+        }
+        await post(fx, P + 1n, apr(1.0), 2, true);
+        await fx.swap.settle(P);
+        const per = order.map((n) => pay(n, apr(0.10), apr(1.0))); // both negative: `other` loses
+        let m = 82n * U + per[0]! + per[1]!; // after pass 1: 70.01 fUSD < IM over both
+        const paid = per.map((p) => { const co = -p * 11n; const x = co < m ? co : m; m -= x; return x; }); // id 1 first
+        const tx = await fx.swap.settle(P + 1n);
+        await expect(tx).to.emit(fx.swap, "Settled").withArgs(P + 1n, 1, per[0]! - paid[0]!);
+        await expect(tx).to.emit(fx.swap, "Settled").withArgs(P + 1n, 2, per[1]! - paid[1]!);
+        await expect(tx).to.emit(fx.swap, "Liquidated").withArgs(1, fx.other.address, P + 1n);
+        await expect(tx).to.emit(fx.swap, "Liquidated").withArgs(2, fx.other.address, P + 1n);
+        expect(paid[0]).to.be.greaterThan(0n); // the older swap is served first
+        expect(await fx.swap.margin(fx.other.address)).to.equal(0);
+      });
+    }
+
+    it("pnl == 0 with the loser under IM keeps the swap (no loser, no liquidation)", async () => {
+      const fx = await loadFixture(readyFixture);
+      const P = fx.p0;
+      await thinTaker(fx, 100n * U);
+      await fx.swap.setCaps({ ...CAPS, stressMoveWad: apr(5.0) }); // `other` is now under IM
+      expect(await fx.swap.margin(fx.other.address)).to.be.lessThan(await fx.swap.requiredIM(fx.other.address));
+      await post(fx, P + 1n, apr(0.10), 2); // F == K
+      await fx.swap.settle(P);
+      const tx = await fx.swap.settle(P + 1n);
+      await expect(tx).to.emit(fx.swap, "Settled").withArgs(P + 1n, 1, 0);
+      await expect(tx).not.to.emit(fx.swap, "Liquidated");
+      expect((await fx.swap.getSwap(1)).live).to.equal(true);
+    });
+
+    it("maturity and liquidation in one settle; a loser short on the last period is Matured, not Liquidated", async () => {
+      const fx = await loadFixture(readyFixture);
+      const P = fx.p0;
+      await thinTaker(fx); // id 1: `other`, 12 periods, 60 fUSD
+      const u = fx.extra[0]!;
+      await fx.swap.connect(u).deposit(5n * U); // IM of a 1-period 1M swap is 4.76 fUSD
+      await fx.swap.connect(fx.approver).approveLarge(u.address, 1_000_000n * U, 1);
+      const q = await quote(fx, { nonce: 2n, tenorPeriods: 1n });
+      await fx.swap.connect(u).open(q, await sign(fx, q), 1_000_000n * U, 1); // id 2: ends after P+1
+      await post(fx, P + 1n, apr(5.0), 2, true); // loss 46.6 fUSD per swap
+      await fx.swap.settle(P);
+      const tx = await fx.swap.settle(P + 1n);
+      await expect(tx).to.emit(fx.swap, "Liquidated").withArgs(1, fx.other.address, P + 1n);
+      await expect(tx).to.emit(fx.swap, "Matured").withArgs(2);
+      await expect(tx).to.emit(fx.swap, "Settled").withArgs(P + 1n, 2, -(5n * U)); // short: paid what it had
+      const rc = await tx.wait();
+      const liquidated = rc!.logs.map((l) => fx.swap.interface.parseLog(l)).filter((e) => e?.name === "Liquidated").map((e) => e!.args[0]);
+      expect(liquidated).to.deep.equal([1n]); // only swap 1; swap 2 was short on its last period → Matured
+      expect(await fx.swap.margin(u.address)).to.equal(0);
+      expect((await fx.swap.liveSwapIds()).length).to.equal(0);
     });
   });
 
