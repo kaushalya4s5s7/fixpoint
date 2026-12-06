@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { captureToken, runAttack } from "@/lib/attack-flow";
 import type { AttackName, AttackOutcome } from "@/lib/types";
 
 const ATTACKS: { name: AttackName; title: string; expect: string }[] = [
@@ -8,41 +9,24 @@ const ATTACKS: { name: AttackName; title: string; expect: string }[] = [
   { name: "kill-oracle", title: "Kill the oracle", expect: "After staleAfter, open() reverts on-chain: StaleRate" },
   { name: "oversize", title: "Over-size (allowance)", expect: "Network rejects the pull past the HIP-336 allowance" },
 ];
-const token = () => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("token"));
-const post = async (path: string) => (await fetch(path, { method: "POST", headers: token() ? { "x-attack-token": token()! } : {} })).json();
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function AttackPanel({ chainFresh }: { chainFresh: boolean | null }) {
-  const [state, setState] = useState<Record<string, { log: string[]; outcome?: AttackOutcome }>>({});
+  const [state, setState] = useState<Record<string, { log: string[]; outcome?: AttackOutcome; running: boolean }>>({});
+  const token = useRef<string | null>(null);
+  useEffect(() => { token.current = captureToken(window); }, []);
+
   const log = (n: string, line: string, outcome?: AttackOutcome) =>
-    setState((s) => ({ ...s, [n]: { log: [...(s[n]?.log ?? []), line], outcome: outcome ?? s[n]?.outcome } }));
+    setState((s) => ({ ...s, [n]: { running: s[n]?.running ?? false, log: [...(s[n]?.log ?? []), line], outcome: outcome ?? s[n]?.outcome } }));
+  const post = async (path: string) =>
+    (await fetch(path, { method: "POST", headers: token.current ? { "x-attack-token": token.current } : {} })).json();
+  const get = async (path: string) => (await fetch(path, { cache: "no-store" })).json();
 
-  const run = (n: AttackName) => attempt(n).catch((e) => log(n, `error: ${String(e).slice(0, 200)}`));
-
-  async function attempt(n: AttackName) {
-    setState((s) => ({ ...s, [n]: { log: ["launching…"] } }));
-    const r = await post(`/api/attack/${n}`);
-    if (r.error) return log(n, `error: ${r.error}`);
-    if (r.outcome) return log(n, `submitted`, r.outcome);                 // oversize, or mock
-    log(n, `NEWS #${r.launched.seq} at ${r.launched.consensusTs}`);
-    if (n === "kill-oracle") {
-      log(n, "benchmark halted; waiting for the contract to go stale…");
-      for (let k = 0; k < 120; k++) {
-        const f = await (await fetch("/api/feed")).json();
-        if (f.chain && !f.chain.fresh) break;
-        await sleep(10_000);
-      }
-      const p = await post(`/api/attack/kill-oracle?step=probe`);
-      log(n, `probe tx sent`, p.outcome);
-      await post(`/api/attack/kill-oracle?step=resume`);
-      return log(n, "benchmark resumed");
-    }
-    for (let k = 0; k < 40; k++) {
-      const o: AttackOutcome = await (await fetch(`/api/attack/${n}/outcome?since=${r.launched.consensusTs}`)).json();
-      if (o.status !== "pending") return log(n, "checked", o);
-      await sleep(5000);
-    }
-    log(n, "timed out waiting for the agents (are they running?)");
+  async function run(n: AttackName) {
+    setState((s) => ({ ...s, [n]: { log: ["launching…"], running: true } }));
+    try { await runAttack(n, { post, get, sleep, log: (l, o) => log(n, l, o) }); }
+    catch (e) { log(n, `error: ${String(e).slice(0, 200)}`); }
+    finally { setState((s) => ({ ...s, [n]: { ...s[n]!, running: false } })); }
   }
 
   return (
@@ -54,7 +38,7 @@ export function AttackPanel({ chainFresh }: { chainFresh: boolean | null }) {
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {ATTACKS.map((a) => {
           const s = state[a.name];
-          const running = !!s && !s.outcome && s.log.length > 0 && !s.log.at(-1)?.startsWith("error") && !s.log.at(-1)?.startsWith("timed out");
+          const running = s?.running ?? false;
           return (
             <div key={a.name} className="flex flex-col gap-2 rounded-md border border-rule bg-panel p-3">
               <div className="flex items-center justify-between gap-2">
