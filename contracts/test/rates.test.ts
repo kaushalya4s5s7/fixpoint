@@ -67,4 +67,27 @@ describe("rates", () => {
       expect(await fx.swap.margin(fx.taker.address)).to.equal(0);
     });
   });
+
+  describe("I-A / D28: rates and quoted fixed rates are bounded by ±1000% APR", () => {
+    const MAX = 10n * 10n ** 18n;
+    it("rejects |aprWad| > MAX_ABS_APR_WAD on the first post, postRate and postRateJump", async () => {
+      const fx = await loadFixture(deployFixture);
+      expect(await fx.swap.MAX_ABS_APR_WAD()).to.equal(MAX);
+      const cur = await nowPeriod();
+      await expect(fx.swap.connect(fx.bench).postRate(cur, MAX + 1n, 1)).to.be.revertedWith("rate: bound");
+      await expect(fx.swap.connect(fx.bench).postRateJump(cur, -MAX - 1n, 1)).to.be.revertedWith("rate: bound");
+      await fx.swap.connect(fx.bench).postRateJump(cur - 2n, MAX, 1); // the bound itself is allowed
+      await expect(fx.swap.connect(fx.bench).postRateJump(cur - 1n, MAX + 1n, 2)).to.be.revertedWith("rate: bound");
+      await expect(fx.swap.connect(fx.bench).postRate(cur - 1n, 2n ** 255n - 1n, 2)).to.be.revertedWith("rate: bound");
+      await expect(fx.swap.connect(fx.bench).postRateJump(cur - 1n, -(2n ** 255n), 2)).to.be.revertedWith("rate: bound"); // int256.min: no abs() panic
+      await fx.swap.connect(fx.bench).postRateJump(cur - 1n, -MAX, 3);
+    });
+    it("rejects a quote with |fixedAprWad| > MAX_ABS_APR_WAD", async () => {
+      const fx = await loadFixture(readyFixture);
+      for (const k of [MAX + 1n, -MAX - 1n, -(2n ** 255n)]) {
+        const q = await quote(fx, { fixedAprWad: k });
+        await expect(fx.swap.connect(fx.taker).open(q, await sign(fx, q), 100n * U, 1)).to.be.revertedWith("quote: apr bound");
+      }
+    });
+  });
 });

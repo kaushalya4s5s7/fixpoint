@@ -22,6 +22,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
     uint256 public constant MAX_LIVE_PER_TAKER = 8;   // D27
     uint256 public constant MIN_NOTIONAL = 100e6;     // 100 fUSD (D27): no dust fills
     uint256 public constant MAX_NOTIONAL = 1e18;      // explicit bound before the int casts (D27, M6)
+    int256 public constant MAX_ABS_APR_WAD = 10e18;   // ±1000% APR: bounds posted and quoted rates so settle cannot overflow (D28)
     uint64 public constant GRACE_PERIODS = 12;        // IM lapses this many periods after a swap's end (D28)
     int64 internal constant HTS_SUCCESS = 22;
     bytes32 public constant QUOTE_TYPEHASH = keccak256(
@@ -87,6 +88,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
     function _post(uint64 period, int256 aprWad, uint64 hcsSeq, bool jump) internal {
         if (msg.sender != _benchmark) revert NotBenchmark();
         if (hcsSeq == 0) revert MissingDecision();
+        require(aprWad >= -MAX_ABS_APR_WAD && aprWad <= MAX_ABS_APR_WAD, "rate: bound"); // also on postRateJump and the first post (D28)
         uint64 maxPeriod = _currentPeriod() + 1; // shared currentPeriod + 1 for boundary skew (D28)
         if (period > maxPeriod) revert WrongPeriod(maxPeriod, period);
         if (_anyRate) {
@@ -177,6 +179,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
     function _checkQuote(Quote calldata q, bytes calldata mmSig, uint256 notional) internal view {
         if (q.mm != _mm || msg.sender == _mm) revert WrongMm();
         if (q.side > 1) revert BadSide();
+        require(q.fixedAprWad >= -MAX_ABS_APR_WAD && q.fixedAprWad <= MAX_ABS_APR_WAD, "quote: apr bound"); // D28
         if (block.timestamp > q.expiry) revert QuoteExpired();
         if (_nonceUsed[q.nonce]) revert NonceUsed();
         if (notional < MIN_NOTIONAL || notional > MAX_NOTIONAL || notional > q.maxNotional) revert ExceedsQuoteSize();
