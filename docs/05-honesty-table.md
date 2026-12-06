@@ -18,6 +18,7 @@ This table also goes into the README. Keep it accurate as the build changes.
 | Live-swap slots | **Cheap to fill** | The 32 slots can be held by 4 fUSD holders for ~0.2 fUSD of margin, for one tenor (D27). There is no public faucet: only the treasury distributes fUSD. Adding a faucet needs a taker allowlist first |
 | `cancelNonce` | **Not decision-linked** | A manual/maintenance call by the MM or owner; it carries no `decisionSeq` and `verify` does not check it (D13) |
 | Live-demo rate history | **Seeded** | 180 days of 8h benchmark history are prepended to the 300 s live series (D22) |
+| MM headline input | **Demo topic only** | Live headlines come only from the operator-controlled NEWS topic; no RSS ingestion (`NEWS_SOURCES` / `NEWS_RSS_URLS` from spec §5.5 are not implemented) |
 | Swap theo | Model | OU forecast; Hedera has no market quote to compare against |
 | Demand | **None yet** | No one on Hedera holds funding exposure today. This is infrastructure |
 | x402 / ERC-8004 | Stretch | Only if cruxes C6 / C7 pass |
