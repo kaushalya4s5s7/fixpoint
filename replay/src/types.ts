@@ -12,7 +12,6 @@ export interface ReplayConfig {
   periodSeconds: number; nPeriods: number;
   bench: BenchmarkParams; quote: QuoteParams;
   caps: { maxInventory: number; maxDv01: number }; // whole fUSD
-  passiveHalfSpread: number;
   takers: TakerParams; takerSeed: number;
-  minPauseSeconds: number; headlineWindowS: number; model: string;
+  minPauseSeconds: number; headlineWindowS: number; quoteTtlS: number; model: string;
 }

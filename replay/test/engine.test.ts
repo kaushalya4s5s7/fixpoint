@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { MmPerceptionRaw } from "@fixpoint/quant";
 import { sha256Hex } from "@fixpoint/shared";
 import { runReplay } from "../src/engine";
-import { tapePerceiver, TapeMismatchError, type Tape } from "../src/tape";
+import { mockCalmPerceiver, TAPE_PROMPT_HASH, tapePerceiver, TapeMismatchError, type Tape } from "../src/tape";
 import type { ReplayConfig, VenueSeries } from "../src/types";
 
 const H = 28_800;
@@ -17,9 +17,9 @@ const CFG: ReplayConfig = {
   warmupStartS: T0, windowStartS: T0 + 200 * H, windowEndS: T0 + 270 * H, periodSeconds: H, nPeriods: 9,
   bench: { venueStaleSeconds: 32_400, minVenues: 3, outlierMad: 5, madFloorApr: 0.01, maxJumpApr: 0.5, jumpConfirmTolApr: 0.1 },
   quote: { gamma: 0.5, k: 50, minHalfSpread: 0.01, baseSize: 10_000, invBuffer: 0.1, periodSeconds: H, lookback: 540 },
-  caps: { maxInventory: 100_000, maxDv01: 1_000 }, passiveHalfSpread: 0.02,
+  caps: { maxInventory: 100_000, maxDv01: 1_000 },
   takers: { perPeriod: 4, pInformed: 0.3, pNoiseTrade: 0.5, notional: 10_000 }, takerSeed: 20251010,
-  minPauseSeconds: H, headlineWindowS: 86_400, model: "test",
+  minPauseSeconds: H, headlineWindowS: 86_400, quoteTtlS: H, model: "test",
 };
 const panicNearCrash = async (ts: number): Promise<MmPerceptionRaw | null> =>
   ts >= T0 + 229 * H && ts < T0 + 240 * H ? { regime: "panic", spreadMultiplier: 3, sizeMultiplier: 0.2, pause: ts < T0 + 232 * H, reason: "crash" } : { regime: "calm", spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "calm" };
@@ -31,11 +31,39 @@ describe("runReplay", () => {
     expect(a.hash).toBe(b.hash);
     expect(a.hash).toMatch(/^0x[0-9a-f]{64}$/);
   });
-  it("matches the golden hash (UPDATE_GOLDEN=1 rewrites it after an intended change)", async () => {
+  it("matches the golden hash (UPDATE_GOLDEN=1 rewrites it after an intended change; a missing file fails)", async () => {
     const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
     const p = path.join(import.meta.dirname, "golden.hash");
-    if (process.env.UPDATE_GOLDEN === "1" || !fs.existsSync(p)) fs.writeFileSync(p, r.hash + "\n");
+    if (process.env.UPDATE_GOLDEN === "1") fs.writeFileSync(p, r.hash + "\n");
+    expect(fs.existsSync(p), "test/golden.hash is missing: run with UPDATE_GOLDEN=1 once, after an intended change").toBe(true);
     expect(r.hash).toBe(fs.readFileSync(p, "utf8").trim());
+  });
+  it("passive and agent quote the same prices while both are flat and calm (D30: no base-spread gap)", async () => {
+    const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, null);
+    const at = r.periods.findIndex((p) => p.agent.decision === "QUOTE");
+    const first = r.periods[at]!;
+    // Rows hold post-fill inventory: nothing filled before the first QUOTE, so both books are flat when it is made.
+    for (const p of r.periods.slice(0, at)) { expect(p.agent.inv).toBe(0); expect(p.passive.inv).toBe(0); }
+    expect(first.agent.bid).not.toBeNull();
+    expect(first.passive.bid).toBe(first.agent.bid);
+    expect(first.passive.ask).toBe(first.agent.ask);
+  });
+  it("decomposes PnL: passive, agent quant-only, agent with the LLM perceiver; LLM contribution = LLM run − quant-only (D30)", async () => {
+    const llm = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
+    const quantOnly = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, null);
+    const calmLlm = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, mockCalmPerceiver);
+    const d = llm.summary.decomposition;
+    expect(d.passivePnl).toBe(llm.summary.passive.pnl);
+    expect(d.agentTapePnl).toBe(llm.summary.agent.pnl);
+    expect(d.agentQuantOnlyPnl).toBe(quantOnly.summary.agent.pnl);
+    expect(d.llmContribution).toBeCloseTo(d.agentTapePnl! - d.agentQuantOnlyPnl, 6);
+    expect(d.quantContribution).toBeCloseTo(d.agentQuantOnlyPnl - d.passivePnl, 6);
+    expect(d.llmContribution).not.toBe(0); // the panic perceiver pauses through the crash
+    // No LLM (null): the agent is the quant-only run and the tape line stays empty.
+    expect(quantOnly.summary.decomposition).toMatchObject({ agentQuantOnlyPnl: quantOnly.summary.agent.pnl, agentTapePnl: null, llmContribution: null });
+    // An always-calm "LLM" adds nothing over the quant core.
+    expect(calmLlm.summary.decomposition.llmContribution).toBe(0);
+    expect(calmLlm.summary.agent).toEqual(quantOnly.summary.agent);
   });
   it("records both MMs per period; no trades in no-rate periods; all swaps run off", async () => {
     const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
@@ -78,25 +106,35 @@ describe("runReplay", () => {
 });
 
 describe("tapePerceiver", () => {
+  const want = { model: "m", promptHash: TAPE_PROMPT_HASH };
   it("replays recorded raw output only when the prompt input hash matches", async () => {
     const raw = { regime: "calm" as const, spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "r" };
-    const tape: Tape = { model: "m", recordedAt: "x", entries: { "100": { inputHash: sha256Hex("hello"), raw, error: null } } };
-    const p = tapePerceiver(tape, { allowMissing: false });
+    const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: { "100": { inputHash: sha256Hex("hello"), raw, error: null } } };
+    const p = tapePerceiver(tape, { allowMissing: false, ...want });
     expect(await p(100, "hello")).toEqual(raw);
     await expect(p(100, "changed")).rejects.toBeInstanceOf(TapeMismatchError);
     await expect(p(200, "x")).rejects.toThrow(/no tape entry/);
-    expect(await tapePerceiver(tape, { allowMissing: true })(200, "x")).toBeNull();
+    expect(await tapePerceiver(tape, { allowMissing: true, ...want })(200, "x")).toBeNull();
+  });
+  it("refuses a tape recorded with another system prompt or another model (TapeMismatchError)", () => {
+    const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: {} };
+    expect(TAPE_PROMPT_HASH).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(() => tapePerceiver({ ...tape, promptHash: sha256Hex("an older prompt") }, { allowMissing: false, ...want })).toThrow(TapeMismatchError);
+    expect(() => tapePerceiver({ ...tape, model: "other-model" }, { allowMissing: false, ...want })).toThrow(TapeMismatchError);
+    const legacy = { model: "m", recordedAt: "x", entries: {} } as unknown as Tape; // no header hash at all
+    expect(() => tapePerceiver(legacy, { allowMissing: false, ...want })).toThrow(TapeMismatchError);
+    expect(() => tapePerceiver(tape, { allowMissing: false, ...want })).not.toThrow();
   });
   it("a tape recorded from one run replays it exactly, and a changed headline stops the replay", async () => {
-    const tape: Tape = { model: "m", recordedAt: "x", entries: {} };
+    const tape: Tape = { model: "m", promptHash: TAPE_PROMPT_HASH, recordedAt: "x", entries: {} };
     const recorded = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, async (ts, input) => {
       const raw = await panicNearCrash(ts);
       tape.entries[String(ts)] = { inputHash: sha256Hex(input), raw, error: null };
       return raw;
     });
-    const replayed = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, tapePerceiver(tape, { allowMissing: false }));
+    const replayed = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, tapePerceiver(tape, { allowMissing: false, ...want }));
     expect(replayed.hash).toBe(recorded.hash);
     const headlines = [{ ts: T0 + 210 * H - 60, text: "a headline the tape never saw", url: "https://example.invalid" }];
-    await expect(runReplay({ venues: VENUES, headlines, cfg: CFG }, tapePerceiver(tape, { allowMissing: false }))).rejects.toBeInstanceOf(TapeMismatchError);
+    await expect(runReplay({ venues: VENUES, headlines, cfg: CFG }, tapePerceiver(tape, { allowMissing: false, ...want }))).rejects.toBeInstanceOf(TapeMismatchError);
   });
 });
