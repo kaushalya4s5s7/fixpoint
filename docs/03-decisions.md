@@ -49,13 +49,14 @@ Each entry: decision · why · what we gave up. Change an entry here before chan
 ## D13 · Every agent transaction carries a decision link, and the human gate lives on-chain
 - **Why:** the signature becomes `setPaused(bool, uint64 decisionSeq)`. A new function `approveLarge(address taker, uint256 maxNotional, uint64 decisionSeq)` can be called only by the approver. `open` with `notional > caps.largeNotional` consumes that allowance. The hedger wraps `approveLarge` in a Hedera scheduled transaction whose payer is the human approver, so it runs only once the human signs (crux C5). The fallback, with the same interface, is that the human calls `approveLarge` directly.
 - **Gave up:** a pure HCS-only approval.
+- **Amended (W0 review M3):** `cancelNonce(uint256)` carries no `decisionSeq`. It is a manual/maintenance call (MM or owner retiring a signed quote nonce) and sits outside the set of transactions `verify` checks. No agent calls it in its decision loop. The frozen interface is unchanged; this is disclosed in the honesty table.
 
 ## D14 · The decision rules live in `packages/quant`
 - **Why:** that covers the benchmark rule (`computeBenchmark`), the MM quote builder (`buildQuotes`, `applyPerception`) and the hedge chooser. The live agents and the replay then run identical code, and rule 1 holds by construction.
 - **Gave up:** agents owning their own maths.
 
 ## D15 · The demo injection channel is the NEWS topic
-- **Why:** its messages have `type` `HEADLINE`, `INJECT` (a fake venue print) or `CONTROL` (halt the benchmark). Only the operator key can submit to NEWS (topic submit key). The benchmark honours INJECT and CONTROL only when `DEMO_MODE=1`. This is disclosed in the honesty table.
+- **Why:** its messages have `type` `HEADLINE`, `INJECT` (a fake venue print) or `CONTROL` (halt the benchmark). Only the NEWS poster key can submit to NEWS (topic submit key; see D24, which replaced the operator key here). The benchmark honours INJECT and CONTROL only when `DEMO_MODE=1`. This is disclosed in the honesty table.
 - **Gave up:** an out-of-band injection API.
 
 ## D16 · Hardhat 2 with TS tests, ethers 6 and OpenZeppelin 5
@@ -89,3 +90,11 @@ Each entry: decision · why · what we gave up. Change an entry here before chan
 ## D23 · Hedge sizing arithmetic lives in `decideHedge`
 - **Why:** the ratio comes from quant (`chooseHedgeRatio`). Turning it into a trade (target = ratio × carry, delta vs already hedged, capped by the quote size, min-trade skip) is plain deterministic arithmetic in W5 `decide.ts` over quant outputs and contract state. The LLM cannot reach it. Rule 1 holds in substance; this records the exception to "all in quant" rather than reopening the frozen quant surface.
 - **Gave up:** a hedge-sizing function in the frozen quant surface.
+
+## D24 · NEWS is posted by a dedicated NEWS_POSTER account, never the operator/owner
+- **Why:** NEWS is posted by a dedicated `NEWS_POSTER` account, never the operator/owner. The hosted dashboard holds only `NEWS_POSTER_*` and `HEDGER_*` (the latter for attack 4, disclosed). The operator key owns the contract (`setCaps`) and must never sit in a Vercel env. `setup-testnet.ts` creates the poster account and makes its key the NEWS topic submit key; the first NEWS topic had no admin key, so it was replaced by a new topic (with the operator as admin key, so later rotations are an update, not a new topic).
+- **Gave up:** one fewer account; the old NEWS topic id (any messages on it are abandoned).
+
+## D25 · The frozen HCS schemas extend spec §6
+- **Why:** `packages/shared/src/schemas.ts` (v1) adds fields the spec's §6 sketch does not list. `DECISION.llm` is `null` or `{ model (≤40 chars), regime ("calm"|"stressed"|"panic"), fallback: boolean, proposed: record<string, number|boolean|null>, applied: record<string, number|boolean>, reason (≤240 chars) }`. Each RATE `venues[]` entry is `{ id, apr, intervalH, ageS, outlier, stale }` (adds `stale`). NEWS messages have `agent: "dashboard"`, `source: "demo"` and a `type` discriminator: `HEADLINE` (`headline`), `INJECT` (`venue`, `apr`, `ttlS`) or `CONTROL` (`target: "benchmark"`, `action: "halt"|"resume"`, `ttlS`).
+- **Gave up:** a literal match with the spec text; the schemas are the source of truth for the wire format.
