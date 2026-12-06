@@ -13,11 +13,11 @@ Everything below happened on **Hedera testnet on 2026-12-06** (times in UTC). Ev
 | 1 | The benchmark publishes its reasoning (the RATE message on HCS) **before** it posts the rate on-chain | ✅ live, 10/10 posts | §2 |
 | 2 | The market maker's LLM (Gemini) can only make quotes *more* cautious; a poisoned headline cannot tighten them | ✅ live | §3, §6 attack 1 |
 | 3 | The hedger publishes a HEDGE DECISION **before** every `open()`, and the LLM can only lower its risk limit | ✅ live, 8/8 opens | §4 |
-| 4 | Swaps settle every period at the posted rate, using the contract formula | ✅ live, 19 settlements | §5 |
-| 5 | A fake venue print (−300 %) is flagged and does not move the rate | ⏳ being run now (fills §6 attack 2) | §6 |
-| 6 | Killing the oracle makes `open()` revert `StaleRate` | ⏳ being run now (fills §6 attack 3); the contract going stale was already proven live | §6, §7 |
+| 4 | Swaps settle every period at the posted rate, using the contract formula | ✅ live, 43 settlements so far | §5 |
+| 5 | A fake venue print (−300 %) is flagged and does not move the rate | ✅ live | §6 attack 2 |
+| 6 | Killing the oracle makes the agents stop and `open()` revert `StaleRate` | ✅ live | §6 attack 3, §7 |
 | 7 | Over-sized pulls are refused by the network (HIP-336 allowance) | ✅ live | §6 attack 4 |
-| 8 | A judge can check rule 2 ("reason first, then act") with no keys | ✅ `pnpm verify`: **PASS 18/18** | §8 |
+| 8 | A judge can check rule 2 ("reason first, then act") with no keys | ✅ `pnpm verify`: **PASS 21/21** | §8 |
 | 9 | Backtest on the Oct 10–11 2025 crash | ✅ offline, reproducible by hash | §9 |
 | 10 | Large trade waits for a human co-sign (scheduled transaction) | ❌ **not yet shown live**: see §10 | §10 |
 | 11 | Hosted dashboard | ❌ not deployed yet (needs a Vercel account) | §10 |
@@ -152,11 +152,55 @@ Quotes go on the [QUOTES topic](https://hashscan.io/testnet/topic/0.0.11758815).
 
 **Honest note.** After the first headline (DECISION 4), size went from 3 000 to 5 000. That is Gemini's own tick-to-tick variation (×0.3–0.5), still under the cap, but it means "never larger than the previous tick" is not a reliable test. That is why DECISION 5 is the proof.
 
-### Attack 2: a venue prints −300 % ⏳
-*To be filled in from the live run in progress.*
+### Attack 2: a venue prints −300 % ✅
+**Expected.**
+- The benchmark runs in demo mode (D15). The news-poster account injects a fake Binance reading of −300 % APR for 10 minutes.
+- The benchmark must flag it as an **outlier** and leave it out. The posted rate must stay within 0.15 APR of the median of the other three venues, and posting must carry on as normal.
 
-### Attack 3: kill the oracle, then try to open a swap ⏳
-*To be filled in from the live run in progress. The contract going stale on its own is already proven in §7.*
+**What happened.**
+- The injection was published as [NEWS #3](https://hashscan.io/testnet/transaction/1796549455.536666652) at 09:30:55Z.
+- In every RATE message for the next 10 minutes ([#41](https://hashscan.io/testnet/transaction/1796549517.883251850) through [#44](https://hashscan.io/testnet/transaction/1796549712.610038848)), Binance shows `apr: -3` with **`outlier: true`**.
+- The posted benchmark is **exactly** the median of Bybit, OKX and Hyperliquid, a deviation of 0.000:
+
+| Venue (RATE #44, period 5988499) | APR | Outlier |
+|---|---|---|
+| binance | **−300.00 %** | **yes** |
+| bybit | −5.80 % | no |
+| okx | 4.94 % | no |
+| hyperliquid | 10.95 % | no |
+| **Benchmark posted** | **4.9373 %** (= the median of the three) | |
+
+- The rate went on-chain normally: [postRate](https://hashscan.io/testnet/transaction/1796549714.878971747) at 09:35:14Z carries `hcsSeq 44`, and its calldata decodes to period 5988499, rate 0.049372918 ([mirror](https://testnet.mirrornode.hedera.com/api/v1/contracts/results/0x388013183ddc8658bb380d852bd994b435129574aed6dd6c8f953c9c970e73fe)).
+- The injection expired at about 09:40:55Z. In [RATE #45](https://hashscan.io/testnet/transaction/1796550357.889242104), Binance is back at its real −1.68 %.
+
+### Attack 3: kill the oracle, then try to open a swap ✅
+**Expected.**
+- A control message halts the benchmark. Within about 2 minutes, the market maker and the hedger see the rate is too old and stop acting (rule 3).
+- 600 s after the last post, the contract's `isFresh()` turns false.
+- A real `open()` sent then must **revert on-chain with `StaleRate`**.
+- After a resume, everything recovers by itself.
+
+**What happened.**
+
+| UTC | Event | Proof |
+|---|---|---|
+| 09:35:14 | Last rate posted before the halt | [postRate](https://hashscan.io/testnet/transaction/1796549714.878971747) |
+| 09:35:45 | Halt published (ttl 900 s) | [NEWS #4](https://hashscan.io/testnet/transaction/1796549745.047504131) |
+| 09:36:31 | Benchmark logs `halted`; nothing posted while halted | — |
+| 09:37:18 | Market maker's first **SKIP `stale-rate`**; it publishes why and doesn't quote | [DECISION #75](https://hashscan.io/testnet/transaction/1796549838.887460104) |
+| 09:37:54 | Hedger's first **SKIP `stale-rate`** | [DECISION #77](https://hashscan.io/testnet/transaction/1796549874.347296683) |
+| 09:37–09:45 | 15 more market-maker SKIPs and 7 more hedger SKIPs, every one published on HCS; no quote, no trade | [DECISIONS topic](https://hashscan.io/testnet/topic/0.0.11758816) #76–#98 |
+| 09:45:25 | `isFresh()` turns **false** (expected at 09:45:14, 600 s after the last post) | read-only call |
+| 09:45:36 | **Probe `open()` from the hedger account → reverted `StaleRate`** (`0xec30f4ab`) | [tx](https://hashscan.io/testnet/transaction/1796550336.047419104) · [mirror](https://testnet.mirrornode.hedera.com/api/v1/contracts/results/0x583eb6fc7491d66d5391bbd651a55dac8fe6b23b1274a34a661e9d1993720171) |
+| 09:45:46 | Resume published | [NEWS #5](https://hashscan.io/testnet/transaction/1796550346.729260104) |
+| 09:45:57 → 09:46:01 | First rate after the resume: RATE #45, then postRate | [RATE #45](https://hashscan.io/testnet/transaction/1796550357.889242104) → [postRate](https://hashscan.io/testnet/transaction/1796550361.187259104) |
+| 09:46:21 | Market maker quotes again | [DECISION #99](https://hashscan.io/testnet/transaction/1796550381.837737571) |
+
+**Details.**
+- The probe used a **real** market-maker quote and signature, but `decisionSeq` 0, so it could never have opened a swap. The contract checks staleness first, which is the revert we wanted to see.
+- The agents stop about 8 minutes **before** the contract does, because they treat data older than 120 s as stale. That makes two layers of fail-closed.
+- Period 5988500 was never posted and pays nothing.
+- During the halt, Gemini was unreachable on 3 ticks (market maker #76 and #78, hedger #82). Those ticks used the cautious default and were SKIPs anyway.
 
 ### Attack 4: pull more fUSD than the hedger is allowed ✅
 **Expected.** The hedger may pull fUSD from the treasury only up to its HIP-336 allowance, and the **network** enforces that, not our code.
