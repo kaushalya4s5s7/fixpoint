@@ -41,3 +41,51 @@ Each entry: decision · why · what we gave up. Change an entry here before chan
 
 ## D11 · No CEX hedging of the MM book
 - **Why:** scope and keys. The MM computes and logs the hedge it would place (short perp / long spot, per `tum_rnd_prep/07 §3`) but does not execute it.
+
+## D12 · Jump confirmation via `postRateJump`
+- **Why:** the contract cannot read HCS. `postRate` enforces `|Δ| ≤ maxJumpWad`. `postRateJump(period, aprWad, hcsSeq)` skips that check and emits `jumpConfirmed = true`. `verify` fails if the referenced RATE message's status is not `JUMP_CONFIRMED`. Periods must strictly increase, and they may skip. A period with no posted rate pays nothing: it is never settled at zero or at a guess.
+- **Gave up:** posting a rate that skips the jump check without an on-chain proof (verify checks it after the fact).
+
+## D13 · Every agent transaction carries a decision link, and the human gate lives on-chain
+- **Why:** the signature becomes `setPaused(bool, uint64 decisionSeq)`. A new function `approveLarge(address taker, uint256 maxNotional, uint64 decisionSeq)` can be called only by the approver. `open` with `notional > caps.largeNotional` consumes that allowance. The hedger wraps `approveLarge` in a Hedera scheduled transaction whose payer is the human approver, so it runs only once the human signs (crux C5). The fallback, with the same interface, is that the human calls `approveLarge` directly.
+- **Gave up:** a pure HCS-only approval.
+
+## D14 · The decision rules live in `packages/quant`
+- **Why:** that covers the benchmark rule (`computeBenchmark`), the MM quote builder (`buildQuotes`, `applyPerception`) and the hedge chooser. The live agents and the replay then run identical code, and rule 1 holds by construction.
+- **Gave up:** agents owning their own maths.
+
+## D15 · The demo injection channel is the NEWS topic
+- **Why:** its messages have `type` `HEADLINE`, `INJECT` (a fake venue print) or `CONTROL` (halt the benchmark). Only the operator key can submit to NEWS (topic submit key). The benchmark honours INJECT and CONTROL only when `DEMO_MODE=1`. This is disclosed in the honesty table.
+- **Gave up:** an out-of-band injection API.
+
+## D16 · Hardhat 2 with TS tests, ethers 6 and OpenZeppelin 5
+- **Why:** it keeps one language across the repo, and ABI export is trivial.
+- **Gave up:** Foundry's speed.
+
+## D17 · A shared seeded PRNG (mulberry32)
+- **Why:** it is implemented the same way in TS and in the Python reference. The quant functions that have no `hedges.py` source (`stressMove`, `simulateFloatingSums`, `chooseHedgeRatio`, `avellanedaStoikov`) get a Python reference in `packages/quant/parity/reference.py`, so parity at 1e-12 covers them too.
+- **Gave up:** numpy's RNG.
+
+## D18 · Money flow
+- **Why:** the treasury grants the hedger a HIP-336 fUSD allowance. The hedger pulls from the treasury with an approved transfer, then approves the contract and deposits. Overspending is refused by the network (`AMOUNT_EXCEEDS_ALLOWANCE`). The MM is funded directly.
+- **Gave up:** a single-hop deposit.
+
+## D19 · One MM per contract, and takers are permissionless
+- **Why:** the constructor fixes the `mm`, `benchmark` and `approver` addresses. Agent accounts use ECDSA keys with an EVM alias, so EIP-712 signatures recover to their EVM addresses.
+- **Gave up:** multiple MMs (v2).
+
+## D20 · LLM perception setup
+- **Why:** the model is `claude-sonnet-5-5` with structured outputs (`messages.parse` + `zodOutputFormat`), `effort: "low"`, a timeout of `LLM_TIMEOUT_MS` (8 s) and no retries. A refusal, timeout, API error or schema failure all lead to the cautious default. Headlines are passed as untrusted data.
+- **Gave up:** retries (a retry would delay a cautious default).
+
+## D21 · `chooseHedgeRatio` tie rule
+- **Why:** candidate ratios are distinct, so "ties go to the higher mean" never fires. The rule reduces to choosing the smallest feasible ratio. If no ratio is feasible, it returns the largest ratio with `feasible: false`. Net income is measured as the average APR over the tenor. **`cvarLimit` is the largest tolerated tail loss** (APR): a ratio is feasible when `CVaR95(net) ≥ −cvarLimit`. That makes the spec's "the LLM may only lower `cvarLimit` = hedge more" literally true.
+- **Gave up:** a mean-based tie-break.
+
+## D22 · Seed history for the live demo
+- **Why:** the live MM and hedger prepend `replay/data/seed-history.json`, the last 180 days of the 8-hour HBAR benchmark, to the live period series. Without it, the OU fit has too few points in a 300 s-period demo. This is disclosed: each seed element is treated as one period.
+- **Gave up:** a pure live history (disclosed).
+
+## D23 · Hedge sizing arithmetic lives in `decideHedge`
+- **Why:** the ratio comes from quant (`chooseHedgeRatio`). Turning it into a trade (target = ratio × carry, delta vs already hedged, capped by the quote size, min-trade skip) is plain deterministic arithmetic in W5 `decide.ts` over quant outputs and contract state. The LLM cannot reach it. Rule 1 holds in substance; this records the exception to "all in quant" rather than reopening the frozen quant surface.
+- **Gave up:** a hedge-sizing function in the frozen quant surface.
