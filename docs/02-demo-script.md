@@ -15,3 +15,25 @@ The demo is the failure: most of the time goes to watching the agent refuse thin
 **Fill-ins once built:** X, Y, the exact pause time, and the 4 HashScan links.
 
 **Large-trade co-sign:** if time allows, show a hedge above the threshold becoming a scheduled transaction that waits for a human signature (≈15 s, between attacks 3 and 4). Otherwise mention it and show it in the README.
+
+## W3 live run notes (benchmark agent, testnet, 2026-12-06)
+
+Contract `0x6a631671F08db5D6537aC6f4f39ECd4BF89842a7`, RATE topic `0.0.11758813`, benchmark account `0.0.11758808`, `PERIOD_SECONDS=300`, 4 venues (binance, bybit, okx, hyperliquid), all OK.
+
+Links: topic https://hashscan.io/testnet/topic/0.0.11758813 , contract https://hashscan.io/testnet/contract/0x6a631671F08db5D6537aC6f4f39ECd4BF89842a7 , benchmark https://hashscan.io/testnet/account/0.0.11758808
+
+| period | hcsSeq (RATE) | aprWad | RATE consensus | RatePosted consensus | postRate tx |
+|---|---|---|---|---|---|
+| 5988487 | 1 | 0.055670975e18 | 1796546229.94 | 1796546231.94 | 0x24f26a85f41cca7ee2a200601ce35aa6a8aa8704bbb8af73d5ff0e0e9c698f1b |
+| 5988488 | 4 | 0.051436526e18 | 1796546435.99 | 1796546438.46 | 0xe2868915d8504e061d58cf3f3e447a4af9a5cb8c9c2b088f191fc896646c7891 |
+| 5988489 | 8 | 0.046296093e18 | 1796546710.49 | 1796546712.78 | 0x63d8cdad519103835b9f3eb92b2a7bdf7d66bbeba814017d3929de39b3b10d63 |
+| 5988490 | 13 | 0.044528178e18 | 1796547044.23 | 1796547046.07 | 0x6a5181528128b76d5afc60a1f20c634557289c225866c504dffdbd5bd690d757 |
+| 5988492 (after restart) | 14 | 0.028631262e18 | | | 0x750745b91e8729849bbd3f7881040a4d60d90de6ab731eec05ef4a7b8dcc5cfa |
+
+Checks (mirror node): for each of the first four posts the event `hcsSeq` equals the RATE `sequence_number`, the RATE consensus timestamp precedes the event's (about 2 s earlier), and `aprWad == aprToWad(aprBenchmark)` exactly.
+
+Gas (mirror `gas_used` / limit): postRate 91,776 (first) then 101,649 / 140,098; settle 34,393 then 36,567 / 50,411 (no live swaps; `lastSettled` still advanced each period). Settled for 5988487 through 5988490 and 5988492 by the keeper.
+
+HBAR: benchmark balance 50.000 to 48.937 over the first four posted periods (about 14 min, 13 HCS messages at ~1/min, 4 postRate, 4 settle), about 0.27 HBAR per period including the 1/min HCS RATE messages. Budget about 4.5 HBAR/hour.
+
+Fail closed: agent stopped (SIGINT) after the post at 08:50:51Z. At 09:01:06Z (more than 600 s later) `check-deploy.ts` printed `isFresh: false, liveSwaps: 0`. Restart at 09:01:19Z logged `resumeFrom: 5988490`, then posted period 5988492 (hcsSeq 14, higher period) and the keeper settled it; period 5988491 was never posted (a gap, as expected).
