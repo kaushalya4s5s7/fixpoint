@@ -129,6 +129,15 @@ importers:
         specifier: ~5.3.0
         version: 5.3.0
     devDependencies:
+      '@nomicfoundation/hardhat-chai-matchers':
+        specifier: ^2.1.2
+        version: 2.1.2(@nomicfoundation/hardhat-ethers@3.1.4(ethers@6.17.0)(hardhat@2.30.0(ts-node@10.9.2(@types/node@22.20.7)(typescript@5.9.3))(typescript@5.9.3)))(chai@4.5.0)(ethers@6.17.0)(hardhat@2.30.0(ts-node@10.9.2(@types/node@22.20.7)(typescript@5.9.3))(typescript@5.9.3))
+      '@nomicfoundation/hardhat-ethers':
+        specifier: ^3.1.4
+        version: 3.1.4(ethers@6.17.0)(hardhat@2.30.0(ts-node@10.9.2(@types/node@22.20.7)(typescript@5.9.3))(typescript@5.9.3))
+      '@nomicfoundation/hardhat-network-helpers':
+        specifier: ^1.1.2
+        version: 1.1.2(hardhat@2.30.0(ts-node@10.9.2(@types/node@22.20.7)(typescript@5.9.3))(typescript@5.9.3))
       '@nomicfoundation/hardhat-toolbox':
         specifier: ^5
         version: 5.0.0(xwfvsfbaags2k5prfl4rokxszq)
