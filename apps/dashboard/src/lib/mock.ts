@@ -1,6 +1,7 @@
 import type { ContractEvent, DecisionMsg, HcsMessage, QuoteMsg, RateMsg, TopicEntry } from "@fixpoint/shared";
 import type { RawFeed } from "./feed";
 import { topicMsgLink } from "./links";
+import type { ReplayFile, ReplayPeriod } from "./replay";
 import type { AttackOutcome } from "./types";
 
 /**
@@ -150,4 +151,36 @@ export async function mockAttack(name: string, delayMs = 3000): Promise<{ outcom
   if (!detail) return { error: "unknown attack" };
   if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
   return { outcome: { status: "refused", detail, links: [topicMsgLink(MOCK_MIRROR, TOPIC, 0)] } };
+}
+
+/**
+ * A replay-shaped fixture for the replay tab until W6 writes replay/results/oct2025.json. Its hash starts with
+ * "MOCK" so it can never be mistaken for the golden replay hash.
+ */
+export function mockReplay(): ReplayFile {
+  const start = Date.UTC(2025, 9, 3) / 1000, P = 28_800;
+  const periods: ReplayPeriod[] = [];
+  let pc = 0, ac = 0, pi = 0, ai = 0;
+  for (let i = 0; i < 42; i++) {
+    const crash = i >= 21 && i <= 24;                         // the Oct 10–11 move
+    const apr = i === 22 ? null : r6(crash ? -0.6 + 0.2 * noise(i) : 0.11 + 0.03 * noise(i));
+    const regime = crash ? "panic" : i >= 18 && i <= 27 ? "stressed" : "calm";
+    const decision = crash ? "PAUSE" : "QUOTE";
+    pi = r6(pi + 2000 * noise(i + 100) + (crash ? -6000 : 0));
+    ai = crash ? ai : r6(ai * 0.7 + 1200 * noise(i + 200));
+    pc = r6(pc + (crash ? -1800 + 300 * noise(i) : 40 + 30 * noise(i + 1)));
+    ac = r6(ac + (crash ? -60 : 35 + 25 * noise(i + 2)));
+    periods.push({
+      i, ts: start + i * P, apr, status: apr === null ? "DEGRADED" : "OK",
+      passive: { bid: apr === null ? null : apr - 0.01, ask: apr === null ? null : apr + 0.01, inv: pi, pnl: pc, fills: crash ? 3 : 1 },
+      agent: { bid: crash || apr === null ? null : apr - 0.015, ask: crash || apr === null ? null : apr + 0.015, inv: ai, pnl: ac, fills: crash ? 0 : 1,
+        decision, regime, spreadMult: crash ? null : regime === "stressed" ? 1.5 : 1, sizeMult: crash ? null : regime === "stressed" ? 0.5 : 1, clamped: null },
+    });
+  }
+  const dd = (xs: number[]) => { let peak = -Infinity, m = 0; for (const x of xs) { peak = Math.max(peak, x); m = Math.max(m, peak - x); } return r6(m); };
+  const side = (k: "passive" | "agent") => ({ pnl: periods.at(-1)![k].pnl, maxDrawdown: dd(periods.map((p) => p[k].pnl)), fills: periods.reduce((s, p) => s + p[k].fills, 0), volume: 0, openAtEnd: 0 });
+  return {
+    meta: { windowStart: "2025-10-03T00:00:00Z", windowEnd: "2025-10-17T00:00:00Z", periodSeconds: P, nPeriods: 9, venues: ["binance", "bybit", "hyperliquid"], dataHash: "MOCK" },
+    periods, summary: { passive: side("passive"), agent: side("agent"), agentMinusPassive: r6(ac - pc) }, hash: "MOCK-not-a-replay-hash",
+  };
 }
