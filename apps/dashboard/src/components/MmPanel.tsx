@@ -9,7 +9,7 @@ export function MmPanel({ mm, quotes }: { mm: DecisionView | null; quotes: Quote
   const fields = mm ? Array.from(new Set([...Object.keys(mm.proposed), ...Object.keys(mm.applied)])) : [];
   const clamped = new Set(mm?.clamped?.split(",") ?? []);
   return (
-    <Panel title="Market maker" aside={mm && <>DECISION #{mm.seq} at {clock(mm.ts)}</>}>
+    <Panel id="market-maker" title="Market maker" aside={mm && <>DECISION #{mm.seq} at {clock(mm.ts)}</>}>
       {!mm ? <Empty>No market-maker decision yet. Start the market-maker agent.</Empty> : (
         <>
           <div className="flex flex-wrap items-center gap-3">

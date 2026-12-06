@@ -880,7 +880,7 @@ Then, in the project settings: Root Directory = `apps/dashboard`, and enable "In
 - `NEWS_POSTER_ID`, `NEWS_POSTER_KEY`, `HEDGER_ID`, `HEDGER_KEY`, `TREASURY_ID`, `HEDGER_EVM_ADDRESS`.
 - **Never** `OPERATOR_ID` / `OPERATOR_KEY`: the operator owns the contract and can `setCaps` (D24).
 
-Set `ATTACK_TOKEN` (required: without it the hosted attack buttons are disabled) to a long random value, and share the URL as `<url>/?token=<ATTACK_TOKEN>` only with the presenter. Use `vercel env add <KEY> production` for each. Never `NEXT_PUBLIC_`.
+Set `ATTACK_TOKEN` (required: without it the hosted attack buttons are disabled) to a long random value, and share the URL as `<url>/desk?token=<ATTACK_TOKEN>` only with the presenter. Use `vercel env add <KEY> production` for each. Never `NEXT_PUBLIC_`.
 
 - [ ] **Step 3: Deploy**
 
