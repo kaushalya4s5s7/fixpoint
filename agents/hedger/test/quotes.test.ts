@@ -39,4 +39,21 @@ describe("bestReceiverQuote", () => {
     ] as any[];
     expect(await bestReceiverQuote(es, { nowS: NOW, domain, mm: mm.address, lastPeriod: 100, minTtlS: 10 })).toBeNull();
   });
+  it("accepts a quote starting right after the last posted period (startPeriod == lastPeriod + 1)", async () => {
+    const b = await bestReceiverQuote([await entry(q({ startPeriod: 101n }), 1n)], { nowS: NOW, domain, mm: mm.address, lastPeriod: 100, minTtlS: 10 });
+    expect(b?.quoteSeq).toBe(1n);
+  });
+  it("skips quotes whose nonce is already used on-chain and falls back to the next best", async () => {
+    const es = [await entry(q({ fixedAprWad: 9n * 10n ** 16n, nonce: 1n }), 1n), await entry(q({ fixedAprWad: 11n * 10n ** 16n, nonce: 2n }), 2n)];
+    const checked: bigint[] = [];
+    const isNonceUsed = async (n: bigint) => { checked.push(n); return n === 2n; };
+    const b = await bestReceiverQuote(es, { nowS: NOW, domain, mm: mm.address, lastPeriod: 100, minTtlS: 10, isNonceUsed });
+    expect(b?.quote.nonce).toBe(1n);
+    expect(checked).toEqual([2n, 1n]); // best first, stops at the first unused
+    expect(await bestReceiverQuote(es, { nowS: NOW, domain, mm: mm.address, lastPeriod: 100, minTtlS: 10, isNonceUsed: async () => true })).toBeNull();
+  });
+  it("a failing nonce lookup fails closed (throws, so the tick takes no action)", async () => {
+    const es = [await entry(q({ nonce: 1n }), 1n)];
+    await expect(bestReceiverQuote(es, { nowS: NOW, domain, mm: mm.address, lastPeriod: 100, minTtlS: 10, isNonceUsed: async () => { throw new Error("rpc"); } })).rejects.toThrow();
+  });
 });

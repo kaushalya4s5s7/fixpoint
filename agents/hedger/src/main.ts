@@ -90,8 +90,7 @@ async function main() {
       const latestAt = rates.length ? Number(tsToNanos(rates.at(-1)!.consensusTs) / 1_000_000_000n) : 0;
       const quotes = await readLatest(cfg.MIRROR_URL, cfg.TOPIC_QUOTES, 50); // newest quotes; readTopic would return the oldest
       const [fresh, lastPeriod, mm, live, allowance, caps] = await Promise.all([swap.isFresh!(), swap.lastPeriod!(), swap.mm!(), swap.liveSwapIds!(), swap.largeAllowance!(wallet.address), swap.getCaps!()]);
-      let best = await bestReceiverQuote(quotes, { nowS, domain, mm, lastPeriod: Number(lastPeriod), minTtlS: 15 });
-      if (best && (await swap.nonceUsed!(best.quote.nonce))) best = null;
+      const best = await bestReceiverQuote(quotes, { nowS, domain, mm, lastPeriod: Number(lastPeriod), minTtlS: 15, isNonceUsed: async (n) => Boolean(await swap.nonceUsed!(n)) });
       const me = wallet.address.toLowerCase();
       let hedged = 0n;
       let liveSwaps = 0;
