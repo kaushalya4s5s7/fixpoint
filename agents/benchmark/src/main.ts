@@ -30,7 +30,7 @@ export async function tick(d: Deps, s: LoopState): Promise<void> {
   const period = currentPeriod(nowS, d.periodSeconds);
   const { readings, errors } = await d.fetchReadings(nowS);
   if (Object.keys(errors).length) d.log("venue_errors", errors);
-  const demo = applyDemo(readings, d.demoMode ? await d.readNews() : [], nowS, d.demoMode);
+  const demo = applyDemo(readings, d.demoMode ? await d.readNews() : [], nowS, d.demoMode, d.params.venueStaleSeconds);
   if (demo.injected.length) d.log("demo_injected", { venues: demo.injected });
 
   const dec = decideBenchmark({ readings: demo.readings, nowS, period, halted: demo.halted, params: d.params,
