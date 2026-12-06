@@ -44,8 +44,8 @@ async function main() {
   console.log("associated");
 
   const token = new ethers.Contract(tokenEvm, ERC20, w);
-  await (await token.approve(addr, 1000n, { gasLimit: 1_000_000 })).wait();
-  console.log("allowance", await token.allowance(user.evm, addr));
+  await (await token.approve!(addr, 1000n, { gasLimit: 1_000_000 })).wait();
+  console.log("allowance", await token.allowance!(user.evm, addr));
 
   await (await (c1 as any).pull(1000n, { gasLimit: 1_000_000 })).wait();
   const bal = await (c1 as any).bal();
