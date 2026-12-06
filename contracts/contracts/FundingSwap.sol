@@ -203,7 +203,26 @@ contract FundingSwap is IFundingSwap, EIP712 {
 
     // ------------------------------------------------------------------ settlement
 
+    // Per-swap scratch for one settle() call (D26). Not part of the ABI.
+    uint8 private constant SKIP = 0;    // not started yet
+    uint8 private constant KEEP = 1;    // paid, stays live
+    uint8 private constant MATURE = 2;  // closes as matured
+    uint8 private constant LIQ = 3;     // closes as liquidated (close-out paid)
+    uint8 private constant CHECK = 4;   // paid in full, IM check pending
+
+    struct Leg {
+        uint256 id;
+        int256 pnl;     // period amount owed, receiver-positive, before the margin cap
+        int256 moved;   // amount actually moved, receiver-positive (period + close-out)
+        address loser;  // address(0) when pnl == 0
+        uint8 action;
+        bool paid;      // the period fell inside [startPeriod, endPeriod): emit Settled
+    }
+
     /// Settles the next posted period. Periods without a posted rate pay nothing (D12): never zero, never a guess.
+    /// Three passes, in ascending swap id, so the outcome does not depend on the order of `_live` (D26):
+    /// (1) period payments, (2) liquidation decisions on post-payment margins against IM over the unchanged live set,
+    /// (3) close-outs at the posted rate, then closes.
     function settle(uint64 period) external {
         Rate memory r = _rates[period];
         if (!r.set) revert NoRate();
@@ -212,43 +231,115 @@ contract FundingSwap is IFundingSwap, EIP712 {
         _lastSettled = period;
         _anySettled = true;
 
-        uint256 i = 0;
-        while (i < _live.length) {
+        Leg[] memory legs = _sortedLegs();
+        _payPeriod(legs, period, r.aprWad);
+        _decideLiquidations(legs);
+        _closeOut(legs, period);
+        _finish(legs, period);
+    }
+
+    /// Live swaps in ascending id (insertion sort; at most MAX_LIVE entries).
+    function _sortedLegs() internal view returns (Leg[] memory legs) {
+        uint256 n = _live.length;
+        legs = new Leg[](n);
+        for (uint256 i = 0; i < n; i++) {
             uint256 id = _live[i];
-            Swap storage s = _swaps[id];
-            if (period < s.startPeriod) { i++; continue; }
-            if (period >= s.endPeriod) { _close(i); emit Matured(id); continue; }
-            (bool liquidate, address loser) = _pay(period, id, s, r.aprWad);
-            if (period + 1 >= s.endPeriod) { _close(i); emit Matured(id); }
-            else if (liquidate) { _close(i); emit Liquidated(id, loser, period); }
-            else { i++; }
+            uint256 j = i;
+            while (j > 0 && legs[j - 1].id > id) { legs[j] = legs[j - 1]; j--; }
+            legs[j] = Leg(id, 0, 0, address(0), SKIP, false);
         }
     }
 
-    function _pay(uint64 period, uint256 id, Swap storage s, int256 floatWad) internal returns (bool liquidate, address loser) {
-        int256 pnl = (int256(s.notional) * (s.fixedAprWad - floatWad) * int256(uint256(_periodSeconds))) / int256(YEAR * WAD);
-        address winner;
-        uint256 amt;
-        if (pnl >= 0) { winner = s.receiver; loser = s.payer; amt = uint256(pnl); }
-        else { winner = s.payer; loser = s.receiver; amt = uint256(-pnl); }
-        uint256 paid = amt <= _margin[loser] ? amt : _margin[loser];
-        _margin[loser] -= paid;
-        _margin[winner] += paid;
-        emit Settled(period, id, pnl >= 0 ? int256(paid) : -int256(paid));
-        liquidate = paid < amt || _margin[loser] < requiredIM(loser);
+    /// Pass 1: each started swap pays this period's amount, capped by the loser's margin.
+    function _payPeriod(Leg[] memory legs, uint64 period, int256 floatWad) internal {
+        for (uint256 i = 0; i < legs.length; i++) {
+            Swap storage s = _swaps[legs[i].id];
+            if (period < s.startPeriod) continue;
+            if (period >= s.endPeriod) { legs[i].action = MATURE; continue; } // its remaining periods were all skipped
+            int256 pnl = _periodPnl(s, floatWad);
+            (int256 moved, address loser) = _transfer(s, pnl, _absU(pnl));
+            legs[i].pnl = pnl;
+            legs[i].moved = moved;
+            legs[i].loser = loser;
+            legs[i].paid = true;
+            bool short = _absU(moved) < _absU(pnl);
+            legs[i].action = period + 1 >= s.endPeriod ? MATURE : (short ? LIQ : CHECK);
+        }
     }
 
-    function _close(uint256 idx) internal {
-        uint256 id = _live[idx];
-        Swap storage s = _swaps[id];
+    /// Pass 2: a swap is liquidated if its loser's margin is below the loser's IM. IM is computed once per account
+    /// over the live set as it was before this settle closes anything.
+    function _decideLiquidations(Leg[] memory legs) internal view {
+        address[] memory accts = new address[](legs.length);
+        uint256[] memory ims = new uint256[](legs.length);
+        uint256 nAccts = 0;
+        for (uint256 i = 0; i < legs.length; i++) {
+            if (legs[i].action != CHECK) continue;
+            address loser = legs[i].loser;
+            if (loser == address(0)) { legs[i].action = KEEP; continue; }
+            uint256 k = 0;
+            while (k < nAccts && accts[k] != loser) k++;
+            if (k == nAccts) { accts[k] = loser; ims[k] = requiredIM(loser); nAccts++; }
+            legs[i].action = _margin[loser] < ims[k] ? LIQ : KEEP;
+        }
+    }
+
+    /// Pass 3: close-out at the posted rate: the loser pays min(margin, |pay| × remaining periods) (D26).
+    function _closeOut(Leg[] memory legs, uint64 period) internal {
+        for (uint256 i = 0; i < legs.length; i++) {
+            if (legs[i].action != LIQ || legs[i].pnl == 0) continue;
+            Swap storage s = _swaps[legs[i].id];
+            uint256 remaining = uint256(s.endPeriod - period - 1);
+            (int256 moved, ) = _transfer(s, legs[i].pnl, _absU(legs[i].pnl) * remaining);
+            legs[i].moved += moved;
+        }
+    }
+
+    function _finish(Leg[] memory legs, uint64 period) internal {
+        bool anyClosed = false;
+        for (uint256 i = 0; i < legs.length; i++) {
+            uint256 id = legs[i].id;
+            if (legs[i].paid) emit Settled(period, id, legs[i].moved);
+            if (legs[i].action == MATURE) { _close(_swaps[id]); emit Matured(id); anyClosed = true; }
+            else if (legs[i].action == LIQ) { _close(_swaps[id]); emit Liquidated(id, legs[i].loser, period); anyClosed = true; }
+        }
+        if (anyClosed) {
+            uint256 j = 0;
+            while (j < _live.length) {
+                if (_swaps[_live[j]].live) { j++; continue; }
+                _live[j] = _live[_live.length - 1];
+                _live.pop();
+            }
+        }
+    }
+
+    /// notional × (K − F) × periodSeconds / (YEAR × WAD), truncated toward zero: same order as shared periodPaymentUnits.
+    function _periodPnl(Swap storage s, int256 floatWad) internal view returns (int256) {
+        return (int256(s.notional) * (s.fixedAprWad - floatWad) * int256(uint256(_periodSeconds))) / int256(YEAR * WAD);
+    }
+
+    /// Moves up to `amt` from the side that loses when `pnl` has this sign to the other side, capped by the loser's
+    /// margin. Returns the amount moved (receiver-positive) and the loser (address(0) if pnl == 0).
+    function _transfer(Swap storage s, int256 pnl, uint256 amt) internal returns (int256 moved, address loser) {
+        if (pnl == 0) return (0, address(0));
+        address winner;
+        if (pnl > 0) { winner = s.receiver; loser = s.payer; }
+        else { winner = s.payer; loser = s.receiver; }
+        uint256 m = _margin[loser];
+        uint256 paid = amt <= m ? amt : m;
+        _margin[loser] = m - paid;
+        _margin[winner] += paid;
+        moved = pnl > 0 ? int256(paid) : -int256(paid);
+    }
+
+    /// Marks a swap closed and unwinds the MM's risk; `_finish` removes it from `_live`.
+    function _close(Swap storage s) internal {
         s.live = false;
         bool mmPays = s.payer == _mm;
         int256 sign = mmPays ? int256(1) : int256(-1);
         _liveCount[mmPays ? s.receiver : s.payer] -= 1;
         _mmInventory -= sign * int256(s.notional);
         _mmNotionalPeriods -= sign * int256(s.notional) * int256(uint256(s.endPeriod - s.startPeriod));
-        _live[idx] = _live[_live.length - 1];
-        _live.pop();
     }
 
     // ------------------------------------------------------------------ MM / human controls (D13)

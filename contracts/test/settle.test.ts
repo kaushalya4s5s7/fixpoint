@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
-import { apr, CAPS, PERIOD, post, quote, readyFixture, sign, U, WAD, YEAR } from "./fixture";
+import { apr, CAPS, deployFixture, PERIOD, post, quote, readyFixture, sign, U, WAD, YEAR } from "./fixture";
 
 const pay = (n: bigint, k: bigint, f: bigint) => (n * (k - f) * PERIOD) / (YEAR * WAD);
 
@@ -93,43 +93,107 @@ describe("settle", () => {
     await expect(fx.swap.settle(P + 10n)).to.emit(fx.swap, "Matured").withArgs(1);
   });
 
-  async function thinTaker(fx: any) {
-    // `other` deposits only just enough IM (57.08 fUSD) for a 1M × 12-period RECEIVER swap.
-    await fx.swap.connect(fx.other).deposit(60n * U);
+  async function thinTaker(fx: any, deposit = 60n * U) {
+    // `other` deposits only just enough IM (57.08 fUSD) for a 1M × 12-period RECEIVER swap (start P+1, end P+13).
+    await fx.swap.connect(fx.other).deposit(deposit);
     const q = await quote(fx);
     await fx.swap.connect(fx.approver).approveLarge(fx.other.address, 1_000_000n * U, 1);
     await fx.swap.connect(fx.other).open(q, await sign(fx, q), 1_000_000n * U, 1);
   }
 
-  it("liquidates when the loser's margin drops below IM, closing at the posted rate (no seizure, spec §5.3)", async () => {
-    const fx = await loadFixture(readyFixture);
-    const P = fx.p0;
-    await thinTaker(fx);
-    // +500% APR print (a confirmed jump): pays 46.61 fUSD, leaves 13.39 fUSD < remaining IM of 52.3 fUSD.
-    await post(fx, P + 1n, apr(5.0), 2, true);
-    await fx.swap.settle(P);
-    const loss = -pay(1_000_000n * U, apr(0.10), apr(5.0));
-    await expect(fx.swap.settle(P + 1n)).to.emit(fx.swap, "Liquidated").withArgs(1, fx.other.address, P + 1n)
-      .and.to.emit(fx.swap, "Settled").withArgs(P + 1n, 1, -loss);
-    expect(await fx.swap.margin(fx.other.address)).to.equal(60n * U - loss);
-    expect((await fx.swap.getSwap(1)).live).to.equal(false);
-    expect(await fx.swap.requiredIM(fx.other.address)).to.equal(0);
-    expect(await fx.swap.mmInventory()).to.equal(0);
-  });
+  describe("I1 / D26: liquidation is a close-out at the posted rate", () => {
+    it("taker loses: pays the period, then the close-out for the 11 remaining periods, capped by margin", async () => {
+      const fx = await loadFixture(readyFixture);
+      const P = fx.p0;
+      await thinTaker(fx);
+      // +500% APR: period loss 46.61 fUSD leaves 13.39 < remaining IM 52.3 → liquidate.
+      // Close-out = |pay| × 11 = 512.7 fUSD, capped by the 13.39 fUSD left: the MM receives all 60 fUSD.
+      await post(fx, P + 1n, apr(5.0), 2, true);
+      await fx.swap.settle(P);
+      const per = pay(1_000_000n * U, apr(0.10), apr(5.0));
+      expect(-per * 11n).to.be.greaterThan(60n * U + per);
+      const mmBefore = await fx.swap.margin(fx.mm.address);
+      await expect(fx.swap.settle(P + 1n)).to.emit(fx.swap, "Liquidated").withArgs(1, fx.other.address, P + 1n)
+        .and.to.emit(fx.swap, "Settled").withArgs(P + 1n, 1, -(60n * U)); // amount actually moved, incl. close-out
+      expect(await fx.swap.margin(fx.other.address)).to.equal(0);
+      expect(await fx.swap.margin(fx.mm.address)).to.equal(mmBefore + 60n * U);
+      expect((await fx.swap.getSwap(1)).live).to.equal(false);
+      expect(await fx.swap.requiredIM(fx.other.address)).to.equal(0);
+      expect(await fx.swap.mmInventory()).to.equal(0);
+    });
 
-  it("pays only what exists when the loss exceeds the loser's margin, then liquidates", async () => {
-    const fx = await loadFixture(readyFixture);
-    const P = fx.p0;
-    await thinTaker(fx);
-    // +800% APR: the loss (74.9 fUSD) exceeds the 60 fUSD margin, so only 60 fUSD moves.
-    await post(fx, P + 1n, apr(8.0), 2, true);
-    await fx.swap.settle(P);
-    expect(-pay(1_000_000n * U, apr(0.10), apr(8.0))).to.be.greaterThan(60n * U);
-    const mmBefore = await fx.swap.margin(fx.mm.address);
-    await expect(fx.swap.settle(P + 1n)).to.emit(fx.swap, "Settled").withArgs(P + 1n, 1, -(60n * U))
-      .and.to.emit(fx.swap, "Liquidated").withArgs(1, fx.other.address, P + 1n);
-    expect(await fx.swap.margin(fx.other.address)).to.equal(0);
-    expect(await fx.swap.margin(fx.mm.address)).to.equal(mmBefore + 60n * U);
+    it("taker loses with margin to spare: the winner receives exactly |pay| × remaining (same truncation as periodPaymentUnits)", async () => {
+      const fx = await loadFixture(readyFixture);
+      const P = fx.p0;
+      await thinTaker(fx, 100n * U);
+      await fx.swap.setCaps({ ...CAPS, stressMoveWad: apr(5.0) }); // IM now 523 fUSD > 100 → liquidated at the next settle
+      await post(fx, P + 1n, apr(0.20), 2);
+      await fx.swap.settle(P);
+      const per = pay(1_000_000n * U, apr(0.10), apr(0.20)); // −951 293 units
+      const closeOut = -per * 11n;
+      const mmBefore = await fx.swap.margin(fx.mm.address);
+      await expect(fx.swap.settle(P + 1n)).to.emit(fx.swap, "Settled").withArgs(P + 1n, 1, per - closeOut)
+        .and.to.emit(fx.swap, "Liquidated").withArgs(1, fx.other.address, P + 1n);
+      expect(await fx.swap.margin(fx.other.address)).to.equal(100n * U + per - closeOut);
+      expect(await fx.swap.margin(fx.mm.address)).to.equal(mmBefore - per + closeOut);
+    });
+
+    it("MM loses (taker PAYER, MM receiver, F jumps above K): the taker receives the period and the capped close-out", async () => {
+      const fx = await loadFixture(deployFixture);
+      const P = fx.p0;
+      await fx.swap.connect(fx.bench).postRate(P, apr(0.05), 1);
+      await fx.swap.connect(fx.mm).deposit(60n * U);
+      await fx.swap.connect(fx.taker).deposit(1_000_000n * U);
+      await fx.swap.connect(fx.approver).approveLarge(fx.taker.address, 1_000_000n * U, 1);
+      const q = await quote(fx, { side: 1 });
+      await fx.swap.connect(fx.taker).open(q, await sign(fx, q), 1_000_000n * U, 1);
+      expect((await fx.swap.getSwap(1)).receiver).to.equal(fx.mm.address);
+      await post(fx, P + 1n, apr(5.0), 2, true);
+      await fx.swap.settle(P);
+      const takerBefore = await fx.swap.margin(fx.taker.address);
+      await expect(fx.swap.settle(P + 1n)).to.emit(fx.swap, "Liquidated").withArgs(1, fx.mm.address, P + 1n)
+        .and.to.emit(fx.swap, "Settled").withArgs(P + 1n, 1, -(60n * U));
+      expect(await fx.swap.margin(fx.mm.address)).to.equal(0);
+      expect(await fx.swap.margin(fx.taker.address)).to.equal(takerBefore + 60n * U);
+      expect(await fx.swap.mmInventory()).to.equal(0);
+      expect(await fx.swap.mmNotionalPeriods()).to.equal(0);
+    });
+
+    it("the outcome does not depend on the order of the live swaps (3 swaps, two takers)", async () => {
+      // `other` holds A (1M) and B (400k); extra[0] holds C (300k). F = 100% APR: `other` pays 11.99 fUSD,
+      // leaving 70.01 < its IM of 73.25 over A+B, so both A and B must be liquidated whatever the order.
+      const legs = { A: [() => 0, 1_000_000n * U], B: [() => 0, 400_000n * U], C: [() => 1, 300_000n * U] } as const;
+      async function run(order: (keyof typeof legs)[]) {
+        const fx = await loadFixture(readyFixture);
+        const P = fx.p0;
+        const u = fx.extra[0]!;
+        await fx.swap.connect(fx.other).deposit(82n * U);
+        await fx.swap.connect(u).deposit(1_000n * U);
+        await fx.swap.connect(fx.approver).approveLarge(fx.other.address, 1_000_000n * U, 1);
+        let nonce = 1n;
+        for (const k of order) {
+          const who = legs[k][0]() === 0 ? fx.other : u;
+          const q = await quote(fx, { nonce: nonce++ });
+          await fx.swap.connect(who).open(q, await sign(fx, q), legs[k][1], 1);
+        }
+        await post(fx, P + 1n, apr(1.0), 2, true);
+        await fx.swap.settle(P);
+        await fx.swap.settle(P + 1n);
+        const live = await fx.swap.liveSwapIds();
+        const liveNotionals = (await Promise.all(live.map(async (id) => (await fx.swap.getSwap(id)).notional))).sort();
+        return {
+          other: await fx.swap.margin(fx.other.address), u: await fx.swap.margin(u.address), mm: await fx.swap.margin(fx.mm.address),
+          inv: await fx.swap.mmInventory(), liveNotionals,
+        };
+      }
+      const r1 = await run(["A", "B", "C"]);
+      const r2 = await run(["C", "B", "A"]);
+      const r3 = await run(["B", "C", "A"]);
+      expect(r1.liveNotionals).to.deep.equal([300_000n * U]); // only C survives
+      expect(r1.other).to.equal(0);
+      expect(r2).to.deep.equal(r1);
+      expect(r3).to.deep.equal(r1);
+    });
   });
 
   it("settle waits (does not run) on a stale feed: nothing posted means nothing to settle", async () => {
