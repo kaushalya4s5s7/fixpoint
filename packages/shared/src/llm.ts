@@ -1,36 +1,76 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type { z } from "zod";
+import { z } from "zod";
 
 export type LlmResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+
+type GeminiResponse = {
+  candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+};
+
+/** Enum-like API codes (e.g. SAFETY) pass through; anything else from the body becomes "other", so no body text reaches errors. */
+const code = (v: unknown) => (typeof v === "string" && /^[A-Z_]{1,40}$/.test(v) ? v : "other");
+
+/** String(e) can itself throw (a prototype-less object, a hostile toString); this never does. */
+function safeString(e: unknown): string {
+  try { return String(e); } catch { return "unknown error"; }
+}
+
+/** zod 4 JSON Schema for Gemini's responseJsonSchema, without the `$schema` dialect marker. */
+function responseSchema(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _dialect, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
+  return rest;
+}
+
 /**
- * One structured-output call. Never throws. Any failure (timeout, API error, refusal, truncation, schema mismatch)
- * returns ok:false so the caller applies its cautious default (rule 3, D20).
+ * One structured-output call to Gemini (D20, amended). Never throws. Any failure (no key, timeout, HTTP error,
+ * blocked prompt, non-STOP finish, unparsable JSON, schema mismatch) returns ok:false so the caller applies its
+ * cautious default (rule 3). No retries. The key travels only in the x-goog-api-key header and is scrubbed from errors.
  */
 export async function askStructured<S extends z.ZodType>(opts: {
-  client?: Anthropic; model: string; system: string; user: string; schema: S; timeoutMs: number;
+  model: string; system: string; user: string; schema: S; timeoutMs: number;
+  /** Defaults to process.env.GEMINI_API_KEY. */
+  apiKey?: string;
+  /** Test injection; defaults to the global fetch. */
+  fetchImpl?: typeof fetch;
 }): Promise<LlmResult<z.infer<S>>> {
+  const key = (opts.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
+  if (!key) return { ok: false, error: "no GEMINI_API_KEY" };
+  // A very short key would turn scrubbing into mangling ordinary words; real Gemini keys are far longer.
+  const scrub = (s: string) => (key.length >= 8 ? s.split(key).join("[redacted]") : s);
   try {
-    // Inside the try: the constructor can throw (e.g. no credentials), and this function must never throw.
-    const client = opts.client ?? new Anthropic();
-    const res = await client.messages.parse(
-      {
-        model: opts.model,
-        // claude-sonnet-5-5 runs adaptive thinking by default, even at effort "low"; 4000 left too little room for
-        // thinking + JSON. 16000 is the non-streaming default; LLM_TIMEOUT_MS bounds the wall clock anyway.
-        max_tokens: 16000,
-        system: opts.system,
-        messages: [{ role: "user", content: opts.user }],
-        output_config: { effort: "low", format: zodOutputFormat(opts.schema) },
-      },
-      { timeout: opts.timeoutMs, maxRetries: 0 },
-    );
-    if (res.stop_reason !== "end_turn") return { ok: false, error: `stop_reason ${res.stop_reason}` };
-    const parsed = opts.schema.safeParse(res.parsed_output);
+    const doFetch = opts.fetchImpl ?? globalThis.fetch;
+    const signal = AbortSignal.timeout(opts.timeoutMs);
+    const res = await doFetch(`${GEMINI_BASE}/${encodeURIComponent(opts.model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: opts.system }] },
+        contents: [{ role: "user", parts: [{ text: opts.user }] }],
+        generationConfig: { responseMimeType: "application/json", responseJsonSchema: responseSchema(opts.schema) },
+      }),
+      signal,
+    });
+    // The body of an error response is never surfaced: it can echo request details.
+    if (!res.ok) return { ok: false, error: `api ${res.status}` };
+    let body: unknown;
+    try { body = await res.json(); } catch { return { ok: false, error: "unparsable response" }; }
+    if (typeof body !== "object" || body === null) return { ok: false, error: "unparsable response" };
+    const data = body as GeminiResponse;
+    const blocked = data.promptFeedback?.blockReason;
+    if (blocked) return { ok: false, error: `blocked ${code(blocked)}` };
+    const cand = data.candidates?.[0];
+    if (!cand) return { ok: false, error: "no candidates" };
+    if (cand.finishReason !== "STOP") return { ok: false, error: `finishReason ${code(cand.finishReason)}` };
+    const text = (cand.content?.parts ?? []).map((p) => p.text ?? "").join("");
+    if (!text) return { ok: false, error: "empty content" };
+    let raw: unknown;
+    try { raw = JSON.parse(text); } catch { return { ok: false, error: "unparsable json" }; }
+    const parsed = opts.schema.safeParse(raw);
     return parsed.success ? { ok: true, value: parsed.data } : { ok: false, error: "schema mismatch" };
   } catch (e) {
-    if (e instanceof Anthropic.APIError) return { ok: false, error: `api ${e.status}` };
-    return { ok: false, error: String(e) };
+    if (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError")) return { ok: false, error: "timeout" };
+    return { ok: false, error: scrub(safeString(e)).slice(0, 200) };
   }
 }

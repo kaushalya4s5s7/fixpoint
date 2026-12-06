@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type Anthropic from "@anthropic-ai/sdk";
 import { buildHedgerInput, perceiveHedger, HEDGER_SYSTEM } from "../src/perceive";
+
+/** Fake Gemini fetch: a throwing one, or one returning `out` as the JSON text of a STOP candidate. */
+const gemini = (out: unknown, finishReason = "STOP") => (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] }, finishReason }] }), { status: 200 })) as unknown as typeof fetch;
 
 describe("hedger perception", () => {
   it("states that the limit can only be lowered and frames headlines as untrusted", () => {
@@ -12,12 +14,11 @@ describe("hedger perception", () => {
     expect(s.match(/<\/untrusted_headlines>/g)).toHaveLength(1);
   });
   it("returns null raw on failure", async () => {
-    const client = { messages: { parse: async () => { throw new Error("down"); } } } as unknown as Anthropic;
-    expect((await perceiveHedger("x", { client, model: "m", timeoutMs: 10 })).raw).toBeNull();
+    const fetchImpl = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
+    expect((await perceiveHedger("x", { fetchImpl, apiKey: "k", model: "m", timeoutMs: 10 })).raw).toBeNull();
   });
   it("returns the parsed perception on success", async () => {
     const value = { regime: "stressed", cvarLimit: -0.01, reason: "funding spike" };
-    const client = { messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: value }) } } as unknown as Anthropic;
-    expect(await perceiveHedger("x", { client, model: "m", timeoutMs: 10 })).toEqual({ raw: value, error: null });
+    expect(await perceiveHedger("x", { fetchImpl: gemini(value), apiKey: "k", model: "m", timeoutMs: 1000 })).toEqual({ raw: value, error: null });
   });
 });

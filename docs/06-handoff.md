@@ -25,6 +25,6 @@
 ## Skills worth loading in that session
 
 - `superpowers:writing-plans` → `superpowers:subagent-driven-development` or `superpowers:dispatching-parallel-agents`.
-- `claude-api` before writing the LLM perception code.
+- LLM perception is Gemini `gemini-3.5-flash-lite` via REST `fetch` (D20, amended); no SDK skill needed.
 - `superpowers:test-driven-development` for the quant and contract workstreams.
 - `superpowers:verification-before-completion` before claiming anything works.

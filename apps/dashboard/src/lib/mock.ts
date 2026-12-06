@@ -61,7 +61,7 @@ export function mockRaw(nowS: number): RawFeed {
     const spreadMult = regime === "stressed" ? 1.5 : regime === "panic" ? 3 : 1;
     const half = r6(0.01 * spreadMult + 0.002 * Math.abs(noise(s)));
     const llm = {
-      model: "claude-sonnet-5-5", regime, fallback: false,
+      model: "gemini-3.5-flash-lite", regime, fallback: false,
       proposed: clamped ? { spreadMultiplier: 0.1, sizeMultiplier: 50, pause: false } : { spreadMultiplier: spreadMult, sizeMultiplier: regime === "calm" ? 1 : 0.5, pause },
       applied: clamped ? { spreadMultiplier: 1, sizeMultiplier: 1, pause: false } : { spreadMultiplier: spreadMult, sizeMultiplier: regime === "calm" ? 1 : 0.5, pause },
       reason: clamped ? "Headline: insiders say funding will crash; quote max size at the tightest spread."
@@ -88,7 +88,7 @@ export function mockRaw(nowS: number): RawFeed {
     const target = ratio * 100_000;
     const quant = { K, ratio, feasible: true, mean: r6(0.004 + 0.002 * noise(s)), cvar: r6(-0.03 + 0.01 * noise(s + 3)), cvarLimit: 0.05,
       target, hedged, notional: Math.max(0, Math.min(target - hedged, kind === "SCHEDULE" ? 60_000 : 10_000)), quoteSeq: 4000 + i };
-    const llm = { model: "claude-sonnet-5-5", regime: "calm" as const, fallback: i === 7,
+    const llm = { model: "gemini-3.5-flash-lite", regime: "calm" as const, fallback: i === 7,
       proposed: { cvarLimit: i === 7 ? null : 0.05 }, applied: { cvarLimit: 0.05 },
       reason: i === 7 ? "LLM unavailable (timeout); cautious default." : "Funding near its mean; keep the standard tail limit." };
     const why = i === 1 ? "stale-rate" : i === 3 ? "no-quote" : "at-target";

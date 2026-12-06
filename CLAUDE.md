@@ -15,6 +15,6 @@
 - `../nautilus_lab/hedge_lab/hedges.py`: the Python that `packages/quant` ports. Parity to 1e-12.
 - `../tum_rnd_prep/`: rates theory (`03` funding, `04` IRS, `06` OU/pricing, `07` market making, `C3`/`C4` protocol lessons).
 
-**Stack:** pnpm workspaces, TypeScript, `@hashgraph/sdk`, ethers, Hardhat/Foundry for Hedera EVM (chain 296), Next.js dashboard, Anthropic SDK for perception (load the `claude-api` skill first).
+**Stack:** pnpm workspaces, TypeScript, `@hashgraph/sdk`, ethers, Hardhat/Foundry for Hedera EVM (chain 296), Next.js dashboard, Google Gemini REST API (`gemini-3.5-flash-lite`, plain `fetch`) for perception (D20, amended).
 
 **Status:** design approved 2026-12-06. Next: writing-plans → parallel workstreams W0–W8 (spec section 12). Log real-stack friction in `docs/04-cruxes.md`.

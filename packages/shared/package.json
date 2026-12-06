@@ -10,7 +10,6 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
     "@hashgraph/sdk": "^2.81.0",
     "dotenv": "^18.0.10",
     "ethers": "^6",

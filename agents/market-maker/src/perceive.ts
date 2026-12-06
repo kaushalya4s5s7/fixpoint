@@ -1,4 +1,3 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import type { MmPerceptionRaw } from "@fixpoint/quant";
 import { askStructured, MmPerceptionSchema } from "@fixpoint/shared";
 
@@ -42,7 +41,7 @@ export function buildPerceptionInput(f: PerceptionFacts): string {
 }
 
 /** One structured-output call (D20). Never throws: any failure gives raw null, and decideMm then applies the cautious default. */
-export async function perceive(input: string, opts: { client?: Anthropic; model: string; timeoutMs: number }): Promise<{ raw: MmPerceptionRaw | null; error: string | null }> {
-  const r = await askStructured({ client: opts.client, model: opts.model, system: SYSTEM_PROMPT, user: input, schema: MmPerceptionSchema, timeoutMs: opts.timeoutMs });
+export async function perceive(input: string, opts: { fetchImpl?: typeof fetch; apiKey?: string; model: string; timeoutMs: number }): Promise<{ raw: MmPerceptionRaw | null; error: string | null }> {
+  const r = await askStructured({ fetchImpl: opts.fetchImpl, apiKey: opts.apiKey, model: opts.model, system: SYSTEM_PROMPT, user: input, schema: MmPerceptionSchema, timeoutMs: opts.timeoutMs });
   return r.ok ? { raw: r.value, error: null } : { raw: null, error: r.error };
 }
