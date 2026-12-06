@@ -51,6 +51,23 @@ describe("badVenueOutcome", () => {
     expect(o.detail).toMatch(/DEGRADED: too few inliers/);
     expect(o.links).toEqual(["R2"]);
   });
+  const V = (id: string, apr: number, over: Partial<{ outlier: boolean; stale: boolean }> = {}) => ({ id, apr, ageS: 1, outlier: false, stale: false, ...over });
+  it("compares against the benchmark recomputed without the injected venue (median of the other inliers)", () => {
+    // Real dispersion: dropping a real venue moves the 4-venue median, so the previous post is a poor reference.
+    const venues = [V("binance", -3, { outlier: true }), V("bybit", 0.30), V("okx", 0.32), V("hyperliquid", 0.34)];
+    const o = badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.10, ok), r(2, "101.0", 0.32, venues)]);
+    expect(o.status).toBe("refused");
+    expect(o.detail).toMatch(/without binance 0\.3200/);
+  });
+  it("NOT_REFUSED when the posted benchmark is pulled away from the clean median", () => {
+    const venues = [V("binance", -3, { outlier: true }), V("bybit", 0.30), V("okx", 0.32), V("hyperliquid", 0.34)];
+    expect(badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.32, ok), r(2, "101.0", 0.10, venues)]).status).toBe("NOT_REFUSED");
+  });
+  it("falls back to the previous post when too few other inliers remain, with a 0.15 APR tolerance", () => {
+    const venues = [V("binance", -3, { outlier: true }), V("bybit", 0.30), V("okx", 9, { outlier: true }), V("hyperliquid", 0.2, { stale: true })];
+    expect(badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.10, ok), r(2, "101.0", 0.24, venues)]).status).toBe("refused");   // moved 0.14
+    expect(badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.10, ok), r(2, "101.0", 0.26, venues)]).status).toBe("NOT_REFUSED"); // moved 0.16
+  });
   it("flags a benchmark that followed the bad print", () => {
     expect(badVenueOutcome("100.0", "binance", [r(1, "99.0", 0.1, ok), r(2, "101.0", -0.6, [{ id: "binance", apr: -3, ageS: 1, outlier: false, stale: false }])]).status).toBe("NOT_REFUSED");
   });

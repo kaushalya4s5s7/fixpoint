@@ -32,15 +32,32 @@ export function headlineOutcome(newsTs: string, mmDecisions: readonly DecisionVi
     : { status: "NOT_REFUSED", detail: `Applied multipliers tightened the spread or grew the size after the headline. ${why}${infoTxt}`, links };
 }
 
-/** Attack 2: the injected venue must be flagged and the benchmark must not follow it. */
-export function badVenueOutcome(injectTs: string, venue: string, rates: readonly RateView[], tolApr = 0.05): AttackOutcome {
+const median = (xs: number[]) => {
+  const a = [...xs].sort((x, y) => x - y), m = a.length >> 1;
+  return a.length % 2 ? a[m]! : (a[m - 1]! + a[m]!) / 2;
+};
+/** The benchmark rule needs at least 3 venues (MIN_VENUES), so the clean median is only trusted with 3 other inliers. */
+const MIN_CLEAN = 3;
+
+/**
+ * Attack 2: the injected venue must be flagged and the benchmark must not follow it. The reference is the benchmark
+ * recomputed without the injected venue (median of the other non-outlier, non-stale venues in the same RATE message),
+ * when at least 3 remain. Otherwise it falls back to the previous posted rate. The default tolerance of 0.15 APR is the
+ * W3 review's p95 for how far removing one real venue moves a 4-venue median, so honest dispersion is not read as
+ * "the attack succeeded".
+ */
+export function badVenueOutcome(injectTs: string, venue: string, rates: readonly RateView[], tolApr = 0.15): AttackOutcome {
   const asc = [...rates].sort((a, b) => Number(a.ts) - Number(b.ts));
   const prev = asc.filter((r) => !after(r.ts, injectTs) && r.apr !== null).at(-1);
   const next = asc.find((r) => after(r.ts, injectTs) && r.venues.some((v) => v.id === venue));
   if (!next) return { status: "pending", detail: "waiting for the next RATE message…", links: [] };
   const v = next.venues.find((x) => x.id === venue)!;
-  const moved = prev && next.apr !== null ? Math.abs(next.apr - prev.apr!) : 0;
-  const detail = `${venue} at ${(v.apr * 100).toFixed(0)}% APR ${v.outlier ? "flagged outlier" : "NOT flagged"}; benchmark ${prev?.apr?.toFixed(4) ?? "-"} → ${next.apr?.toFixed(4) ?? "no post"} (${next.status})`;
+  const others = next.venues.filter((x) => x.id !== venue && !x.outlier && !x.stale).map((x) => x.apr);
+  const clean = others.length >= MIN_CLEAN ? median(others) : null;
+  const ref = clean ?? prev?.apr ?? null;
+  const moved = ref !== null && next.apr !== null ? Math.abs(next.apr - ref) : 0;
+  const refTxt = clean !== null ? `benchmark without ${venue} ${clean.toFixed(4)}` : `previous post ${prev?.apr?.toFixed(4) ?? "-"}`;
+  const detail = `${venue} at ${(v.apr * 100).toFixed(0)}% APR ${v.outlier ? "flagged outlier" : "NOT flagged"}; ${refTxt} vs posted ${next.apr?.toFixed(4) ?? "no post"} (${next.status}, tolerance ${tolApr})`;
   // With only 3 venues, rejecting one leaves 2 inliers → DEGRADED (fail closed, no post). Still a refusal, but say so:
   // it also stalls the contract, so the demo should run with >= 4 venues.
   const degraded = next.status === "DEGRADED" ? " (DEGRADED: too few inliers, no post; run the demo with >= 4 venues)" : "";
