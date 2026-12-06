@@ -20,7 +20,7 @@
 
 | | What to do | What you should see |
 |---|---|---|
-| 🌐 | Open **[fixpoint-beige.vercel.app](https://fixpoint-beige.vercel.app)** | Today's real HBAR funding rate (blue) against the fixed rates the desk is quoting right now (orange) |
+| 🌐 | Open **[fixpoint-beige.vercel.app](https://fixpoint-beige.vercel.app)** | Today's real HBAR funding rate (slate) against the fixed rates the desk is quoting right now (cobalt), and the swap drawn in 3D |
 | 🔍 | `pnpm install && pnpm verify` | `PASS: 28/28 agent transactions are preceded by a matching HCS message from the right account`. No keys needed. |
 | ⏪ | `pnpm replay -- --check` | `PASS: matches committed hash 0x29686378…1d7b`, the October 2025 crash replayed bit-for-bit |
 | 📜 | Read **[docs/07-proof-walkthrough.md](docs/07-proof-walkthrough.md)** | Every claim on this page, each with its HashScan transaction |

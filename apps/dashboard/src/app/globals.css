@@ -1,32 +1,58 @@
 @import "tailwindcss";
 
-/* Fixpoint desk tokens. Dark only: the desk is read on a projector and a laptop at night.
+/* Fixpoint desk tokens. Paper white, navy ink, one cobalt accent.
+   Cobalt (series-2 / primary) marks the fixed rate: the thing you can lock. The floating rate stays slate.
    Green and red are reserved for refusal outcomes; amber marks stale / degraded / pending. */
 @theme inline {
-  --color-ink: #0e1821;
-  --color-panel: #16222d;
-  --color-raised: #1d2c39;
-  --color-rule: #2a3a48;
-  --color-text: #e3eaef;
-  --color-muted: #8fa3b3;
-  --color-faint: #5f7383;
-  --color-series-1: #338ced;
-  --color-series-2: #e76624;
-  --color-good: #0aac23;
-  --color-critical: #dc3c3d;
-  --color-warn: #fbb315;
-  --color-serious: #f18a59;
-  --color-calm: #8fb8d8;
-  --font-sans: var(--font-plex-sans);
-  --font-mono: var(--font-plex-mono);
-  --font-display: var(--font-plex-cond);
+  --color-ink: #ffffff;          /* page */
+  --color-panel: #f7f8fa;        /* framed surfaces */
+  --color-raised: #eef1f5;       /* hover, active nav */
+  --color-rule: #e1e5ec;
+  --color-text: #0e1726;
+  --color-muted: #566275;
+  --color-faint: #8b95a5;
+  --color-primary: #1d3fd8;
+  --color-primary-deep: #142ea8;
+  --color-series-1: #64748b;     /* floating */
+  --color-series-2: #1d3fd8;     /* fixed */
+  --color-good: #0a7f35;
+  --color-critical: #c42b30;
+  --color-warn: #a86400;
+  --color-serious: #b8521c;
+  --color-calm: #3d6f99;
+  --font-sans: var(--font-geist);
+  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-sora);
 }
 
-html { color-scheme: dark; }
-body { background: var(--color-ink); color: var(--color-text); font-family: var(--font-plex-sans), system-ui, sans-serif; }
-.num { font-family: var(--font-plex-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-:focus-visible { outline: 2px solid var(--color-series-1); outline-offset: 2px; }
+html { color-scheme: light; }
+body { background: var(--color-ink); color: var(--color-text); font-family: var(--font-geist), system-ui, sans-serif; }
+.num { font-family: var(--font-geist-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Geometry. 45° hatching: a desk's ruled ledger turned on its side. Used in the side rails and dividers. */
+.hatch {
+  background-image: repeating-linear-gradient(135deg, var(--color-rule) 0 1px, transparent 1px 9px);
+}
+.hatch-primary {
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 28%, transparent) 0 1px, transparent 1px 7px);
+}
+/* Faint construction grid behind the hero. */
+.grid-paper {
+  background-image:
+    linear-gradient(var(--color-rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-rule) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 80% at 70% 40%, #000 30%, transparent 75%);
+}
+/* Corner registration ticks: a framed figure reads like a technical drawing. */
+.frame { position: relative; }
+.frame::before, .frame::after {
+  content: ""; position: absolute; width: 14px; height: 14px; pointer-events: none; border-color: var(--color-text);
+}
+.frame::before { top: -1px; left: -1px; border-top: 1.5px solid; border-left: 1.5px solid; }
+.frame::after { bottom: -1px; right: -1px; border-bottom: 1.5px solid; border-right: 1.5px solid; }
 
 /* Landing hero: the page's one motion. The floating line draws in once when the first real data arrives.
    The resting state is fully drawn, so with reduced motion (animation: none above) the line simply appears. */
@@ -34,3 +60,6 @@ body { background: var(--color-ink); color: var(--color-text); font-family: var(
 .hero-dot { animation: hero-dot 0.3s ease-out 1.5s both; }
 @keyframes hero-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes hero-dot { from { opacity: 0; } to { opacity: 1; } }
+/* The fixed plane settles onto the prism once. */
+.plane-in { animation: plane-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both; }
+@keyframes plane-in { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: none; } }

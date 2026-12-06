@@ -12,7 +12,7 @@ const LABEL_GAP = 40;       // minimum vertical distance between two-line end la
 type Line = { key: string; label: string; value: number; color: string; dash?: string; width: number };
 
 /**
- * The live benchmark funding rate (jagged, blue) against the desk's live signed quotes (flat, orange).
+ * The live benchmark funding rate (jagged, slate) against the desk's live signed quotes (flat, cobalt).
  * Real data only: expired quotes are not drawn, and nothing else stands in for them.
  */
 export function HeroChart() {
@@ -130,8 +130,8 @@ export function HeroChart() {
           <>
             HBAR benchmark funding rate, APR, last {series.length} periods (5 minutes each on this demo), median of 4 venues.
             {feed.rate && <> Last posted at <span className="num">{clock(feed.rate.ts)}</span>.</>}
-            {q.lockable ? <> The orange lines are the desk&apos;s live signed quotes: what you can lock right now.</>
-              : anyQuote ? <> The orange lines are live signed quotes, but no swap can open while the on-chain rate is stale.</>
+            {q.lockable ? <> The cobalt lines are the desk&apos;s live signed quotes: what you can lock right now.</>
+              : anyQuote ? <> The cobalt lines are live signed quotes, but no swap can open while the on-chain rate is stale.</>
               : <> The market maker has no unexpired quote right now, so there is no fixed rate to show.</>}
             {error && <> The last read failed; showing the previous one.</>}
           </>
