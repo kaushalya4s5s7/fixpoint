@@ -134,9 +134,11 @@ contract FundingSwap is IFundingSwap, EIP712 {
         for (uint256 i = 0; i < _live.length; i++) {
             Swap storage s = _swaps[_live[i]];
             if (s.receiver != account && s.payer != account) continue;
-            if (uint256(s.endPeriod) + GRACE_PERIODS <= nowP) continue; // dead oracle: IM lapses (D28)
             uint64 from = s.startPeriod > cursor ? s.startPeriod : cursor;
             if (s.endPeriod <= from) continue;
+            // Dead oracle: IM lapses GRACE_PERIODS after the end, unless a posted period at or after the cursor is
+            // still waiting to be settled (oracle alive, settler dead): then the payment is priced and IM holds (D28).
+            if (uint256(s.endPeriod) + GRACE_PERIODS <= nowP && !(_anyRate && _lastPeriod >= from)) continue;
             total += (s.notional * uint256(s.endPeriod - from) * _periodSeconds * _caps.stressMoveWad) / (YEAR * WAD);
         }
     }

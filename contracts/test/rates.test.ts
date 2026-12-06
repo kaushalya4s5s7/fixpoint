@@ -1,6 +1,6 @@
 import { expect } from "chai";
 import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
-import { apr, CAPS, deployFixture, nowPeriod, quote, readyFixture, sign, toPeriod, U } from "./fixture";
+import { apr, CAPS, deployFixture, nowPeriod, post, quote, readyFixture, sign, toPeriod, U } from "./fixture";
 
 describe("rates", () => {
   it("only the benchmark posts, and hcsSeq must be non-zero", async () => {
@@ -65,6 +65,35 @@ describe("rates", () => {
       const m = await fx.swap.margin(fx.taker.address);
       await fx.swap.connect(fx.taker).withdraw(m);
       expect(await fx.swap.margin(fx.taker.address)).to.equal(0);
+    });
+  });
+
+  describe("M-A / D28: the IM lapse waits for a settle backlog", () => {
+    it("oracle alive, settler dead: IM holds past end + GRACE until someone (anyone) settles the backlog", async () => {
+      const fx = await loadFixture(readyFixture);
+      const P = fx.p0;
+      const q = await quote(fx); // start P+1, end P+13
+      await fx.swap.connect(fx.taker).open(q, await sign(fx, q), 100_000n * U, 1);
+      const end = P + 13n;
+      const im = await fx.swap.requiredIM(fx.taker.address);
+      for (let p = P + 1n, seq = 2; p <= end + 13n; p++, seq++) await post(fx, p, apr(0.05), seq); // oracle keeps posting
+      expect(await nowPeriod()).to.be.greaterThanOrEqual(end + 12n);
+      expect(await fx.swap.requiredIM(fx.taker.address)).to.equal(im); // nothing settled yet: still the full IM
+      const m = await fx.swap.margin(fx.taker.address);
+      await expect(fx.swap.connect(fx.taker).withdraw(m)).to.be.revertedWithCustomError(fx.swap, "InsufficientMargin");
+      for (let p = P; p <= end; p++) await fx.swap.connect(fx.other).settle(p); // settle is permissionless
+      expect((await fx.swap.liveSwapIds()).length).to.equal(0);
+      expect(await fx.swap.requiredIM(fx.taker.address)).to.equal(0);
+      const m2 = await fx.swap.margin(fx.taker.address);
+      await fx.swap.connect(fx.taker).withdraw(m2);
+    });
+    it("the lapse still applies when nothing at or after the cursor was posted (dead oracle)", async () => {
+      const fx = await loadFixture(readyFixture);
+      const q = await quote(fx);
+      await fx.swap.connect(fx.taker).open(q, await sign(fx, q), 100_000n * U, 1);
+      await fx.swap.settle(fx.p0); // cursor P+1; last posted P < cursor
+      await toPeriod(fx.p0 + 13n + 12n);
+      expect(await fx.swap.requiredIM(fx.taker.address)).to.equal(0);
     });
   });
 
