@@ -22,6 +22,8 @@ const H8 = 28_800;
  *   the LLM a headline at most once on an 8h grid; 24 h keeps the news in view for the decisions it could plausibly affect.
  * - bench.venueStaleSeconds 32400 = 9 h (live VENUE_STALE_SECONDS 900 at a 60 s poll): the replay reads one 8h-window reading
  *   per grid point, so an 8h venue's print can be up to 8h old at the grid time (8h + 1h slack).
+ * - staleAfterS 57600 = 2 periods (deployed caps.staleAfter 600 = 2 × 300 s periods): the contract's freshness window, kept at
+ *   2 periods. It gates the passive LP only (D30 amendment); the agent keeps its own fail-closed rule (no quote without a posted rate).
  * - caps.maxDv01 4.8 fUSD/bp (deployed 50_000 units = 0.05 fUSD/bp at 300 s): DV01 per fUSD scales with period length, so the cap
  *   is scaled by 28800/300 = 96, the same book in tenor terms. maxInventory = the deployed 500k fUSD, unchanged.
  */
@@ -39,5 +41,6 @@ export const REPLAY_CONFIG: ReplayConfig = {
   minPauseSeconds: H8,
   headlineWindowS: 86_400,
   quoteTtlS: H8,
+  staleAfterS: 2 * H8,
   model: "claude-sonnet-5-5",
 };

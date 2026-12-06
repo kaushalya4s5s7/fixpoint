@@ -19,7 +19,7 @@ const CFG: ReplayConfig = {
   quote: { gamma: 0.5, k: 50, minHalfSpread: 0.01, baseSize: 10_000, invBuffer: 0.1, periodSeconds: H, lookback: 540 },
   caps: { maxInventory: 100_000, maxDv01: 1_000 },
   takers: { perPeriod: 4, pInformed: 0.3, pNoiseTrade: 0.5, notional: 10_000 }, takerSeed: 20251010,
-  minPauseSeconds: H, headlineWindowS: 86_400, quoteTtlS: H, model: "test",
+  minPauseSeconds: H, headlineWindowS: 86_400, quoteTtlS: H, staleAfterS: 2 * H, model: "test",
 };
 const panicNearCrash = async (ts: number): Promise<MmPerceptionRaw | null> =>
   ts >= T0 + 229 * H && ts < T0 + 240 * H ? { regime: "panic", spreadMultiplier: 3, sizeMultiplier: 0.2, pause: ts < T0 + 232 * H, reason: "crash" } : { regime: "calm", spreadMultiplier: 1, sizeMultiplier: 1, pause: false, reason: "calm" };
@@ -37,6 +37,23 @@ describe("runReplay", () => {
     if (process.env.UPDATE_GOLDEN === "1") fs.writeFileSync(p, r.hash + "\n");
     expect(fs.existsSync(p), "test/golden.hash is missing: run with UPDATE_GOLDEN=1 once, after an intended change").toBe(true);
     expect(r.hash).toBe(fs.readFileSync(p, "utf8").trim());
+  });
+  it("D30 amendment: the passive quotes through a DEGRADED gap while the contract is fresh (≤ staleAfter), the agent does not", async () => {
+    // Venue c misses k = 250..252: 2 venues < MIN_VENUES → DEGRADED, no post for 3 periods (last post at k = 249).
+    const gap = [VENUES[0]!, VENUES[1]!, { id: "c", rows: VENUES[2]!.rows.filter((_, k) => k < 250 || k > 252) }];
+    const r = await runReplay({ venues: gap, headlines: [], cfg: CFG }, null);
+    const at = (k: number) => r.periods.find((p) => p.ts === T0 + k * H)!;
+    for (const k of [250, 251, 252]) { expect(at(k).status).toBe("DEGRADED"); expect(at(k).apr).toBeNull(); }
+    for (const k of [250, 251, 252]) { expect(at(k).agent.skip).toBe("stale-rate"); expect(at(k).agent.bid).toBeNull(); expect(at(k).agent.fills).toBe(0); }
+    // 8h and 16h after the last post: the contract still accepts opens (isFresh is ≤ staleAfter), so the passive quotes.
+    for (const k of [250, 251]) { expect(at(k).contractFresh).toBe(true); expect(at(k).passive.bid).not.toBeNull(); expect(at(k).passive.ask).not.toBeNull(); }
+    // 24h after the last post: stale, the contract refuses every open, so the passive stands aside.
+    expect(at(252).contractFresh).toBe(false);
+    expect(at(252).passive.bid).toBeNull();
+    expect(at(252).passive.ask).toBeNull();
+    expect(at(252).passive.fills).toBe(0);
+    // Posting resumes: fresh again.
+    expect(at(253).contractFresh).toBe(true);
   });
   it("passive and agent quote the same prices while both are flat and calm (D30: no base-spread gap)", async () => {
     const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, null);
@@ -65,10 +82,11 @@ describe("runReplay", () => {
     expect(calmLlm.summary.decomposition.llmContribution).toBe(0);
     expect(calmLlm.summary.agent).toEqual(quantOnly.summary.agent);
   });
-  it("records both MMs per period; no trades in no-rate periods; all swaps run off", async () => {
+  it("records both MMs per period; the agent never trades without a posted rate; all swaps run off", async () => {
     const r = await runReplay({ venues: VENUES, headlines: [], cfg: CFG }, panicNearCrash);
     expect(r.periods.length).toBeGreaterThan(70);
-    for (const p of r.periods.filter((x) => x.apr === null)) { expect(p.passive.fills).toBe(0); expect(p.agent.fills).toBe(0); }
+    for (const p of r.periods.filter((x) => x.apr === null)) expect(p.agent.fills).toBe(0);
+    for (const p of r.periods.filter((x) => !x.contractFresh)) expect(p.passive.fills).toBe(0);
     expect(r.periods.some((p) => p.agent.decision === "PAUSE")).toBe(true);
     expect(r.summary.passive.openAtEnd).toBe(0);
     expect(r.summary.agent.openAtEnd).toBe(0);

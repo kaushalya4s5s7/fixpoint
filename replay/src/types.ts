@@ -13,5 +13,8 @@ export interface ReplayConfig {
   bench: BenchmarkParams; quote: QuoteParams;
   caps: { maxInventory: number; maxDv01: number }; // whole fUSD
   takers: TakerParams; takerSeed: number;
-  minPauseSeconds: number; headlineWindowS: number; quoteTtlS: number; model: string;
+  minPauseSeconds: number; headlineWindowS: number; quoteTtlS: number;
+  /** Contract caps.staleAfter (seconds): isFresh() = now − postedAt(last posted period) ≤ staleAfter. Gates the passive LP (D30). */
+  staleAfterS: number;
+  model: string;
 }

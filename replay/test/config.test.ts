@@ -52,10 +52,13 @@ describe("REPLAY_CONFIG judges the live policy", () => {
     // Venue staleness: 9 h vs 900 s.
     expect(REPLAY_CONFIG.bench.venueStaleSeconds).toBe(32_400);
     expect(bench.VENUE_STALE_SECONDS).toBe(900);
+    // Contract freshness window (gates the passive LP, D30 amendment): 2 periods in both.
+    expect(REPLAY_CONFIG.staleAfterS).toBe(2 * H8);
     // DV01 cap: the deployed 50_000 units (0.05 fUSD/bp at 300 s) scaled by 28800/300 = 96; inventory cap unchanged.
     const deployed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../../contracts/deployments/testnet.json"), "utf8")) as { period: string; caps: { maxDv01: string; maxInventoryNotional: string } };
     expect(deployed.period).toBe("300");
     expect(deployed.caps.maxDv01).toBe("50000");
+    expect((deployed.caps as unknown as { staleAfter: string }).staleAfter).toBe(String(2 * 300));
     expect(REPLAY_CONFIG.caps.maxDv01).toBeCloseTo((50_000 / 1e6) * (H8 / 300), 12);
     expect(REPLAY_CONFIG.caps.maxInventory * 1e6).toBe(Number(deployed.caps.maxInventoryNotional));
   });

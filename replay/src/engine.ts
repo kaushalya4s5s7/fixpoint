@@ -20,7 +20,12 @@ export interface AgentRow extends SideRow {
   /** Contract paused() after this period's decision (an MM pause). */
   paused: boolean;
 }
-export interface PeriodRow { i: number; ts: number; apr: number | null; status: string; passive: SideRow; agent: AgentRow }
+export interface PeriodRow {
+  i: number; ts: number; apr: number | null; status: string;
+  /** Contract isFresh() at this period's decision time: a posted rate within staleAfter. Gates the passive LP (D30 amendment). */
+  contractFresh: boolean;
+  passive: SideRow; agent: AgentRow;
+}
 export interface MmSummary { pnl: number; maxDrawdown: number; fills: number; volume: number; openAtEnd: number }
 /**
  * D30 PnL decomposition, whole fUSD. quantContribution = agentQuantOnlyPnl − passivePnl (skew, caps and the A–S σ path; the base
@@ -103,19 +108,22 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
   const books = [passive, agent.book, ...(quantOnly ? [quantOnly.book] : [])];
   const history: number[] = [];
   const rows: PeriodRow[] = [];
+  let lastPostS: number | null = null; // postedAt of the contract's last posted period (posts land on the grid time)
 
   for (const g of series) {
     for (const b of books) b.settle(g.i, g.apr, P);
-    if (g.apr !== null) history.push(g.apr);
+    if (g.apr !== null) { history.push(g.apr); lastPostS = g.ts; }
     if (g.ts < cfg.windowStartS) continue;
     const quoting = g.ts < cfg.windowEndS;
-    // The replay's own convention (README), not the contract's gate (staleAfter = 2 periods would stay open): a period with no
-    // posted rate is not fresh for either MM, so the passive stands aside like the agent's stale-rate SKIP. On the Oct-2025 data
-    // this favours the agent at the DEGRADED period 2025-10-11T00 (README gives the size).
+    // D30 amendment, conservative against the agent. The agent keeps its fail-closed rule (rule 3): no posted rate this period →
+    // decideMm SKIPs "stale-rate". The passive LP is a naive baseline that quotes whenever the contract would accept an open, i.e.
+    // FundingSwap.isFresh(): now − postedAt(last posted period) ≤ staleAfter (2 periods), so it keeps quoting through a short
+    // DEGRADED or JUMP_PENDING gap. A period with no post pays nothing for either book (Book.settle).
     const fresh = g.apr !== null;
+    const contractFresh = lastPostS !== null && g.ts - lastPostS <= cfg.staleAfterS;
 
     // Passive LP (D30): the agent's calm, flat A–S half-spread around theo; no skew, no LLM, no pause.
-    const pq: Quotes = quoting && fresh
+    const pq: Quotes = quoting && contractFresh
       ? passiveQuotes(history, { nPeriods: n, params: cfg.quote, inventory: passive.inventory(), inventoryPeriods: passive.notionalPeriods(), caps: cfg.caps })
       : { receiver: null, payer: null };
 
@@ -151,7 +159,7 @@ export async function runReplay(input: { venues: VenueSeries[]; headlines: Headl
     if (quantOnly) fill(quantOnly.book, quantOnly.rng, qo ? qo.quotes : { receiver: null, payer: null });
 
     rows.push({
-      i: g.i, ts: g.ts, apr: g.apr, status: g.status,
+      i: g.i, ts: g.ts, apr: g.apr, status: g.status, contractFresh,
       passive: { bid: nz(pq.receiver?.fixedApr), ask: nz(pq.payer?.fixedApr), inv: r6(passive.inventory()), pnl: r6(passive.cash), fills: pf },
       agent: { bid: nz(a.quotes.receiver?.fixedApr), ask: nz(a.quotes.payer?.fixedApr), inv: r6(agent.book.inventory()), pnl: r6(agent.book.cash), fills: af, ...a.info },
     });
