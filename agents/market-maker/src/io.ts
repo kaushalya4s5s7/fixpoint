@@ -45,6 +45,9 @@ export async function assertIsMm(chain: Chain): Promise<void> {
  * Keep MM margin at or above `targetUnits` by depositing from the MM's own fUSD (D18): deposits min(need, balance), so a short
  * wallet tops up what it can instead of reverting. Throws only on chain errors (main logs them and keeps running).
  */
+const HTS_APPROVE_GAS = 1_000_000n;
+const HTS_DEPOSIT_GAS = 1_500_000n;
+
 export async function ensureMargin(chain: Chain, spender: string, targetUnits: bigint) {
   const margin: bigint = await chain.swap.margin!(chain.wallet.address);
   const need = margin >= targetUnits ? 0n : targetUnits - margin;
@@ -52,8 +55,9 @@ export async function ensureMargin(chain: Chain, spender: string, targetUnits: b
   const balance: bigint = await chain.token.balanceOf!(chain.wallet.address);
   const deposited = need < balance ? need : balance;
   if (deposited > 0n) {
-    await (await chain.token.approve!(spender, deposited, { gasLimit: GAS.small })).wait();
-    await (await chain.swap.deposit!(deposited, { gasLimit: GAS.small * 3n })).wait();
+    // HTS facade approve measured at ~771k gas on testnet (crux: GAS.small = 300k reverted INSUFFICIENT_GAS)
+    await (await chain.token.approve!(spender, deposited, { gasLimit: HTS_APPROVE_GAS })).wait();
+    await (await chain.swap.deposit!(deposited, { gasLimit: HTS_DEPOSIT_GAS })).wait();
   }
   return { margin, need, balance, deposited };
 }
