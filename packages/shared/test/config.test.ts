@@ -14,6 +14,8 @@ describe("loadConfig", () => {
     expect(c.VENUES).toEqual(["binance", "bybit", "okx", "hyperliquid"]);
     expect(c.MIN_VENUES).toBe(3);
     expect(c.DEMO_MODE).toBe(false);
+    expect(c.MAD_FLOOR_APR).toBe(0.1);
+    expect(c.OUTLIER_MAD * c.MAD_FLOOR_APR).toBeCloseTo(c.MAX_JUMP_APR, 12);
   });
   it("stops startup on a missing or invalid value", () => {
     expect(() => loadConfig("benchmark", { ...base, VENUES: "binance" })).toThrow(ConfigError);

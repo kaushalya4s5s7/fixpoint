@@ -24,7 +24,7 @@ Four attack buttons (spec §5.8) each show the refusal, with a mirror-node link.
 
 **Spec:** §5.8, §10. Decisions: D13, D15, D18.
 
-**Safety notes for a public URL.** The attack routes spend testnet HBAR from the NEWS poster and hedger accounts (the hedger key is held for attack 4 and disclosed in the honesty table). Every attack route has a per-attack cooldown (120 s per server instance) and an optional `ATTACK_TOKEN`. If `ATTACK_TOKEN` is set, POSTs need the header `x-attack-token`, and the UI reads the token from `?token=` in the page URL. No key ever reaches the browser: never prefix a key with `NEXT_PUBLIC_`.
+**Safety notes for a public URL.** The attack routes spend testnet HBAR from the NEWS poster and hedger accounts (the hedger key is held for attack 4 and disclosed in the honesty table). Live attacks require `ATTACK_TOKEN`: if it is unset, every attack POST is refused (`attacks disabled: ATTACK_TOKEN not set`). POSTs carry the header `x-attack-token`, compared in constant time (401 if missing or wrong). The UI reads the token once from `?token=`, keeps it in `sessionStorage` and strips it from the URL. Cooldowns: 120 s per attack per server instance, plus a cross-instance 120 s cooldown read from the consensus time of the latest NEWS message before any NEWS post or hedger tx (429). (Updated after the W7 review.) No key ever reaches the browser: never prefix a key with `NEXT_PUBLIC_`.
 
 ---
 
@@ -880,7 +880,7 @@ Then, in the project settings: Root Directory = `apps/dashboard`, and enable "In
 - `NEWS_POSTER_ID`, `NEWS_POSTER_KEY`, `HEDGER_ID`, `HEDGER_KEY`, `TREASURY_ID`, `HEDGER_EVM_ADDRESS`.
 - **Never** `OPERATOR_ID` / `OPERATOR_KEY`: the operator owns the contract and can `setCaps` (D24).
 
-Optionally set `ATTACK_TOKEN`. Use `vercel env add <KEY> production` for each. Never `NEXT_PUBLIC_`.
+Set `ATTACK_TOKEN` (required: without it the hosted attack buttons are disabled) to a long random value, and share the URL as `<url>/?token=<ATTACK_TOKEN>` only with the presenter. Use `vercel env add <KEY> production` for each. Never `NEXT_PUBLIC_`.
 
 - [ ] **Step 3: Deploy**
 
