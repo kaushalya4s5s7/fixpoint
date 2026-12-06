@@ -63,7 +63,7 @@ for (let i = 0; i < SCRIPT.length; i++) {
       model_id: MODEL,
       previous_text: SCRIPT[i - 1]?.say,
       next_text: SCRIPT[i + 1]?.say,
-      voice_settings: { stability: 0.42, similarity_boost: 0.8, style: 0.28, use_speaker_boost: true, speed: 0.97 },
+      voice_settings: { stability: 0.34, similarity_boost: 0.78, style: 0.5, use_speaker_boost: true, speed: 1.0 },
     }),
   });
   if (!res.ok) { console.error(`${s.id}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`); process.exit(1); }
@@ -90,3 +90,7 @@ for (let i = 0; i < SCRIPT.length; i++) {
 }
 const total = SCRIPT.reduce((a, s) => a + (timing[s.id]?.dur ?? 0), 0);
 console.log(`narration total ${total.toFixed(1)} s`);
+// Whole video = narration + per-scene lead/tail − transition overlaps (see src/Video.tsx). Must land in 2 to 4 minutes.
+const video = total + SCRIPT.length * (0.5 + 0.7) - (SCRIPT.length - 1) * (14 / 30);
+console.log(`video length ${Math.floor(video / 60)}:${String(Math.round(video % 60)).padStart(2, "0")}`);
+if (video < 120 || video > 240) { console.error("OUT OF RANGE: the video must be 2 to 4 minutes. Trim or extend src/script.ts."); process.exit(2); }

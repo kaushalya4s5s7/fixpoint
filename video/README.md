@@ -12,4 +12,3 @@ npm run shots      # re-capture HashScan and app screenshots
 
 - `src/script.ts`: the narration. Edit the words, then `npm run voice`.
 - `src/vo-timing.json`: word-level timings. Captions and animations cue off the spoken words.
-- `public/music.mp3`: an ambient bed synthesised with ffmpeg sine tones, so there are no licensing questions.

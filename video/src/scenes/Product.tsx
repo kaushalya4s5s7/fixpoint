@@ -13,7 +13,7 @@ const K = 0.024749;
 export const Idea = () => {
   const frame = useCurrentFrame();
   const cue = useCue();
-  const tSlab = cue("each slab", 2), tPlane = cue("the blue plane", 6), tGap = cue("settles the gap", 11), tTrade = cue("you trade", 16);
+  const tSlab = cue("each slab", 2), tPlane = cue("the blue plane", 6), tGap = cue("settles the gap", 11), tTrade = cue("you swap", 16);
 
   const C30 = Math.cos(Math.PI / 6), S30 = 0.5, U = 54, WD = 0.42, DP = 1.3, HS = 880;
   const OX = 300, OY = 380;
@@ -190,7 +190,7 @@ export const Agents = () => {
 export const Rule = () => {
   const frame = useCurrentFrame();
   const cue = useCue();
-  const tWhy = cue("write down why", 4), tThen = cue("only then", 9), tRF = cue("reason first", 14), tGap = cue("a couple", 18);
+  const tWhy = cue("write down why", 4), tThen = cue("only then", 9), tRF = cue("reason first", 14), tGap = cue("then action", 18);
   const AX0 = 260, AX1 = 1660, AY = 720;
   const tx = (s: number) => AX0 + ((s - 20) / 7) * (AX1 - AX0); // seconds past 09:14:20
   const A = 22.02, B = 24.47;

@@ -69,7 +69,7 @@ export const Attacks = () => {
 export const Cosign = () => {
   const frame = useCurrentFrame();
   const cue = useCue();
-  const tWait = cue("it just waited", 2), tHuman = cue("until a human", 5), tOpen = cue("then it opened", 8);
+  const tWait = cue("it waited", 2), tHuman = cue("until a human", 5), tOpen = cue("signed it", 6, 1, "e") + 12;
   const ring = interpolate(frame, [tWait, tHuman + 6], [0, 1], { ...clamp });
   const R = 170, L = 2 * Math.PI * R;
   const signed = frame >= tHuman + 6;
@@ -182,7 +182,7 @@ export const Verify = () => {
   const cue = useCue();
   const cmd = "pnpm verify --no-env --contract 0x6a63…42a7";
   const typed = cmd.slice(0, Math.floor(interpolate(frame, [cue("one command", 3), cue("one command", 3) + 40], [0, cmd.length], clamp)));
-  const tRead = cue("it reads", 6), tPass = cue("twenty-eight", 11);
+  const tRead = cue("checks every", 4), tPass = cue("twenty-eight", 11);
   const lines = [
     "reading the public mirror node, no keys",
     "joining each contract event to the HCS message it cites",

@@ -43,7 +43,7 @@ export const sceneFrames = (id: SceneId) => Math.round((LEAD + (TIMING[id]?.dur 
 export const totalFrames = () => SCENES.reduce((a, s) => a + sceneFrames(s.id), 0) - XFADE * (SCENES.length - 1);
 
 export const FixpointDemo = () => {
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps } = useVideoConfig();
   return (
     <AbsoluteFill style={{ background: "#fff" }}>
       <TransitionSeries>
@@ -70,9 +70,6 @@ export const FixpointDemo = () => {
           )];
         })}
       </TransitionSeries>
-      {/* A quiet ambient bed: fades in, sits low under the voice, fades out with the last frame. */}
-      <Audio src={staticFile("music.mp3")}
-        volume={(f) => interpolate(f, [0, 2 * fps, durationInFrames - 3 * fps, durationInFrames], [0, 0.32, 0.32, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })} />
     </AbsoluteFill>
   );
 };

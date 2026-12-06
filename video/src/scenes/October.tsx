@@ -9,7 +9,7 @@ const HEADLINES = data.headlines as { ts: string; text: string; source: string }
 const pick = (needle: string) => HEADLINES.find((h) => h.text.includes(needle))!;
 
 const CARDS = [
-  { h: pick("crosses $125,000"), cue: "bitcoin had", fb: 4 },
+  { h: pick("crosses $125,000"), cue: "october", fb: 3 },
   { h: pick("sheds $125 billion"), cue: "tariff", fb: 9 },
   { h: pick("Additional 100% China Tariff"), cue: "that night", fb: 14 },
   { h: pick("Record Liquidations"), cue: "record", fb: 17 },
@@ -22,7 +22,7 @@ const src = (s: string) => s.replace(/\s*\(via.*\)/, "");
 export const October = () => {
   const frame = useCurrentFrame();
   const cue = useCue();
-  const tFell = cue("hbar funding", 24), tVenue = cue("one venue", 30);
+  const tFell = cue("hbar funding", 17), tVenue = cue("one venue", 30);
 
   // Chart geometry.
   const CX = 1010, CY = 330, CW = 740, CH = 440, lo = -0.35, hi = 0.15;

@@ -30,6 +30,6 @@ export const W = 1920;
 export const H = 1080;
 /** Silence before the narration starts in each scene, and after it ends. */
 export const LEAD = 0.5;
-export const TAIL = 0.9;
+export const TAIL = 0.7;
 /** Cross-scene transition length, in frames. */
 export const XFADE = 14;
