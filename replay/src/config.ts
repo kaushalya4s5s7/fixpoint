@@ -42,5 +42,5 @@ export const REPLAY_CONFIG: ReplayConfig = {
   headlineWindowS: 86_400,
   quoteTtlS: H8,
   staleAfterS: 2 * H8,
-  model: "claude-sonnet-5-5",
+  model: "gemini-3.5-flash-lite",
 };
