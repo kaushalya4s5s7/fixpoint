@@ -21,7 +21,7 @@ export function fundingSwap(address: string, runner: ethers.ContractRunner): eth
 }
 
 /** Hedera JSON-RPC estimates are unreliable, so every write sets gas explicitly. */
-export const GAS = { open: 2_500_000n, postRate: 400_000n, settle: 6_000_000n, small: 300_000n } as const;
+export const GAS = { open: 2_500_000n, postRate: 400_000n, settle: 4_000_000n, small: 300_000n } as const;
 
 /** Decode a revert from a thrown ethers error into a custom-error name such as "StaleRate". */
 export function revertName(err: unknown): string {

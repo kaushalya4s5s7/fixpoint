@@ -44,7 +44,7 @@ const Schemas = {
     VENUES: csv.pipe(z.array(z.string()).min(3, "need >= 3 venues")).prefault("binance,bybit,okx,hyperliquid"),
     RATE_POLL_SECONDS: posInt(60), VENUE_STALE_SECONDS: posInt(900),
     MIN_VENUES: z.coerce.number().int().min(3, "MIN_VENUES must be >= 3").default(3),
-    OUTLIER_MAD: pos(5), MAD_FLOOR_APR: pos(0.01), MAX_JUMP_APR: pos(0.5), JUMP_CONFIRM_TOL_APR: nonneg(0.1),
+    OUTLIER_MAD: pos(5), MAD_FLOOR_APR: pos(0.1), MAX_JUMP_APR: pos(0.5), JUMP_CONFIRM_TOL_APR: nonneg(0.1),
   }).refine((c) => c.MIN_VENUES <= c.VENUES.length, { message: "MIN_VENUES must be <= the number of VENUES", path: ["MIN_VENUES"] }),
   mm: Base.extend({
     MM_ID: hederaId, MM_KEY: hexKey, ...Llm, ...History,
