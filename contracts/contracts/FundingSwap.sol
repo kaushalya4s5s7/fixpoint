@@ -70,8 +70,7 @@ contract FundingSwap is IFundingSwap, EIP712 {
         _mm = mm_;
         _approver = approver_;
         _periodSeconds = periodSeconds_;
-        _caps = caps_;
-        emit CapsSet(caps_);
+        _setCaps(caps_);
     }
 
     // ------------------------------------------------------------------ rates (D12)
@@ -182,15 +181,17 @@ contract FundingSwap is IFundingSwap, EIP712 {
         if (_nonceUsed[q.nonce]) revert NonceUsed();
         if (notional < MIN_NOTIONAL || notional > MAX_NOTIONAL || notional > q.maxNotional) revert ExceedsQuoteSize();
         if (q.startPeriod <= _lastPeriod || q.tenorPeriods == 0) revert WrongStartPeriod();
-        if (ECDSA.recover(hashQuote(q), mmSig) != _mm) revert BadSignature();
+        (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(hashQuote(q), mmSig); // D29, M1
+        if (err != ECDSA.RecoverError.NoError || signer != _mm) revert BadSignature();
     }
 
     function _applyMmRisk(uint8 side, uint256 notional, uint64 tenor) internal {
         int256 sign = side == 0 ? int256(1) : int256(-1); // taker RECEIVER => MM is payer => +
         int256 inv = _mmInventory + sign * int256(notional);
-        if (_absU(inv) > _caps.maxInventoryNotional) revert InventoryCap();
+        // A fill that strictly reduces the MM's risk is always allowed, even above a lowered cap (D29, M5).
+        if (_absU(inv) > _caps.maxInventoryNotional && _absU(inv) >= _absU(_mmInventory)) revert InventoryCap();
         int256 np = _mmNotionalPeriods + sign * int256(notional) * int256(uint256(tenor));
-        if (_dv01(np) > _caps.maxDv01) revert Dv01Cap();
+        if (_dv01(np) > _caps.maxDv01 && _absU(np) >= _absU(_mmNotionalPeriods)) revert Dv01Cap();
         _mmInventory = inv;
         _mmNotionalPeriods = np;
     }
@@ -359,11 +360,21 @@ contract FundingSwap is IFundingSwap, EIP712 {
 
     function approveLarge(address taker, uint256 maxNotional, uint64 decisionSeq) external {
         if (msg.sender != _approver) revert NotApprover();
+        if (decisionSeq == 0) revert MissingDecision(); // D29, M3
         _largeAllowance[taker] = maxNotional;
         emit LargeApproved(taker, maxNotional, decisionSeq);
     }
 
     function setCaps(Caps calldata c) external onlyOwner {
+        _setCaps(c);
+    }
+
+    /// Bounds (D29, M4): no cap may be set to a value that silently disables its check.
+    function _setCaps(Caps memory c) internal {
+        require(c.maxInventoryNotional > 0 && c.maxDv01 > 0 && c.largeNotional > 0, "caps: zero cap");
+        require(c.maxJumpWad > 0, "caps: maxJumpWad");
+        require(c.staleAfter >= _periodSeconds, "caps: staleAfter");
+        require(c.stressMoveWad > 0 && c.stressMoveWad <= 5 * WAD, "caps: stressMoveWad");
         _caps = c;
         emit CapsSet(c);
     }
