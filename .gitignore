@@ -10,3 +10,4 @@ coverage/
 replay/data/raw/
 scripts/cruxes/.out/
 .vercel/
+typechain-types/
