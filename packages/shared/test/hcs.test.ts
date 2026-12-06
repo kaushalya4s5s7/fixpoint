@@ -22,6 +22,30 @@ describe("hcs codec", () => {
   });
 });
 
+describe("fitDecision sanitizing (review M1)", () => {
+  it("truncates check names and details, caps checks at 8, and nulls non-finite quant/action/proposed numbers", () => {
+    const messy: DecisionMsg = { ...dec, llm: { ...dec.llm!, reason: "short", proposed: { spreadMultiplier: Number.NaN, pause: false } },
+      quant: { theo: Number.POSITIVE_INFINITY, bid: 0.1, tag: "x" }, action: { size: Number.NaN, side: 0 },
+      policy: { ok: false, checks: Array.from({ length: 12 }, (_, i) => ({ name: `check-${i}-${"n".repeat(40)}`, ok: i % 2 === 0, detail: "d".repeat(200) })) } };
+    const fitted = fitDecision(messy);
+    expect(fitted.policy.checks).toHaveLength(8);
+    expect(fitted.policy.checks[0]!.name).toHaveLength(24);
+    // 8 full-length details do not fit in 1024 bytes alongside the rest, so the size pass drops them here.
+    const few = fitDecision({ ...dec, llm: null, policy: { ok: true, checks: [{ name: "n".repeat(30), ok: true, detail: "d".repeat(200) }] } });
+    expect(few.policy.checks[0]).toEqual({ name: "n".repeat(24), ok: true, detail: "d".repeat(80) });
+    expect(fitted.quant).toEqual({ theo: null, bid: 0.1, tag: "x" });
+    expect(fitted.action).toEqual({ size: null, side: 0 });
+    expect(fitted.llm!.proposed).toEqual({ spreadMultiplier: null, pause: false });
+    expect(() => encodeMessage(fitted)).not.toThrow();
+  });
+  it("keeps a failing check when capping, so policy.ok=false is still explained", () => {
+    const checks = [...Array.from({ length: 9 }, (_, i) => ({ name: `ok${i}`, ok: true })), { name: "caps", ok: false }];
+    const fitted = fitDecision({ ...dec, policy: { ok: false, checks } });
+    expect(fitted.policy.checks).toHaveLength(8);
+    expect(fitted.policy.checks.some((c) => c.name === "caps" && !c.ok)).toBe(true);
+  });
+});
+
 describe("readTopic", () => {
   it("follows pagination and parses entries in sequence order", async () => {
     const msg = (seq: number) => ({ sequence_number: seq, consensus_timestamp: `17650000${seq}.000000001`, payer_account_id: "0.0.5",

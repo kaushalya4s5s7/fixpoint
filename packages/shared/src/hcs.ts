@@ -25,9 +25,33 @@ export function decodeMessage(base64: string): HcsMessage | null {
   }
 }
 
-/** Shrink a DECISION to ≤1024 bytes by cutting llm.reason, then check details. Throws if it still does not fit. */
+type Scalar = number | string | boolean | null;
+const finiteOrNull = <V extends Scalar>(r: Record<string, V>): Record<string, V | null> =>
+  Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === "number" && !Number.isFinite(v) ? null : v]));
+
+/**
+ * Bring a DECISION inside the schema's bounds without losing its meaning: check names ≤24 and details ≤80 chars,
+ * at most 8 checks (failing checks are kept first, original order preserved), llm.model ≤40 chars, and non-finite
+ * numbers in quant / action / llm.proposed become null (the schema allows null there). llm.applied does not allow
+ * null: a non-finite applied value is a bug, so it is left to fail validation, and the caller then takes no action.
+ */
+function sanitizeDecision(msg: DecisionMsg): DecisionMsg {
+  const all = msg.policy.checks.map((c, i) => ({ c, i }));
+  const kept = all.length <= 8 ? all
+    : [...all.filter((x) => !x.c.ok), ...all.filter((x) => x.c.ok)].slice(0, 8).sort((a, b) => a.i - b.i);
+  const checks = kept.map(({ c }) => ({ ...c, name: c.name.slice(0, 24), ...(c.detail !== undefined ? { detail: c.detail.slice(0, 80) } : {}) }));
+  return {
+    ...msg,
+    quant: finiteOrNull(msg.quant),
+    action: finiteOrNull(msg.action),
+    llm: msg.llm ? { ...msg.llm, model: msg.llm.model.slice(0, 40), proposed: finiteOrNull(msg.llm.proposed) } : null,
+    policy: { ...msg.policy, checks },
+  };
+}
+
+/** Sanitize (see above), then shrink to ≤1024 bytes by cutting llm.reason, then check details. Throws if it still does not fit. */
 export function fitDecision(msg: DecisionMsg): DecisionMsg {
-  let m = msg;
+  let m = sanitizeDecision(msg);
   for (const len of [240, 160, 100, 60, 20]) {
     m = { ...m, llm: m.llm ? { ...m.llm, reason: m.llm.reason.slice(0, len) } : null };
     try { encodeMessage(m); return m; } catch (e) { if (!(e instanceof MessageTooLarge)) throw e; }
